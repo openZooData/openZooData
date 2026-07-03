@@ -24,9 +24,13 @@ def get_domains(zoo):
             cur.execute("""
                 SELECT d.id, d.name, d.is_infrastructure, d.sort_order,
                        d.color_red, d.color_green, d.color_blue, d.color_alpha,
-                       d.zoo_id
+                       d.zoo_id,
+                       mi.storage_path  || mi.filename  AS icon_path,
+                       mimg.storage_path || mimg.filename AS image_path
                 FROM zoo.domains d
                 LEFT JOIN zoo.zoos z ON z.id = d.zoo_id
+                LEFT JOIN zoo.media mi   ON mi.id   = d.icon_media_id
+                LEFT JOIN zoo.media mimg ON mimg.id = d.image_media_id
                 WHERE d.zoo_id IS NULL OR z.slug = %s
                 ORDER BY d.is_infrastructure DESC, d.sort_order, d.name
             """, (zoo,))
@@ -55,9 +59,13 @@ def get_domain(zoo, domain_id):
             cur.execute("""
                 SELECT d.id, d.name, d.is_infrastructure, d.sort_order,
                        d.color_red, d.color_green, d.color_blue, d.color_alpha,
-                       d.zoo_id
+                       d.zoo_id,
+                       mi.storage_path  || mi.filename  AS icon_path,
+                       mimg.storage_path || mimg.filename AS image_path
                 FROM zoo.domains d
                 LEFT JOIN zoo.zoos z ON z.id = d.zoo_id
+                LEFT JOIN zoo.media mi   ON mi.id   = d.icon_media_id
+                LEFT JOIN zoo.media mimg ON mimg.id = d.image_media_id
                 WHERE d.id = %s
                   AND (d.zoo_id IS NULL OR z.slug = %s)
             """, (domain_id, zoo))

@@ -48,15 +48,23 @@ class FilesystemBackend:
         return full_path
 
     def save(self, zoo: str, entity_type: str, filename: str, file_obj) -> str:
-        relative_path = self._safe_relative_path(zoo, entity_type, filename)
+        # Pfad-Konvention (einheitlich):
+        #   species (global)        -> species/<filename>
+        #   zoo-gebundene Entitäten  -> zoo/<slug>/<entity_type>/<filename>
+        if entity_type == "species":
+            relative_path = self._safe_relative_path(entity_type, filename)
+        else:
+            relative_path = self._safe_relative_path("zoo", zoo, entity_type, filename)
+
         full_path = self._full_path(relative_path)
 
         os.makedirs(os.path.dirname(full_path), exist_ok=True)
         file_obj.save(full_path)
 
-        # Store relative path in DB, e.g.:
-        #   zoo_test1/species/<filename>.jpg
-        # This is resolved against STORAGE_DIR by full_path().
+        # Store relative path in DB, z.B.:
+        #   zoo/zoo_test1/domain/<filename>.jpg
+        #   species/<filename>.png
+        # Wird von full_path() gegen STORAGE_DIR aufgelöst.
         return relative_path
 
     def delete(self, storage_path: str) -> None:

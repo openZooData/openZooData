@@ -96,7 +96,7 @@ def list_media(entity_type, entity_id):
         result = []
         for row in rows:
             item = dict(row)
-            item["url"]         = storage.url(item.pop("storage_path"))
+            item["url"]         = storage.url(item.pop("storage_path") + item["filename"])
             item["uploaded_at"] = item["uploaded_at"].isoformat() if item["uploaded_at"] else None
             result.append(item)
         return jsonify(result), 200
@@ -158,8 +158,9 @@ def upload_media(entity_type, entity_id):
     sort_order    = int(request.form.get("sort_order", 0) or 0)
     wikidata_id   = request.form.get("wikidata_id")
 
-    conn         = None
-    storage_path = None
+    conn          = None
+    storage_path  = None
+    full_rel_path = None
     try:
         conn = get_pg_connection()
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -192,9 +193,13 @@ def upload_media(entity_type, entity_id):
                 return jsonify({"error": f"{entity_type} not found or not in this zoo"}), 404
 
             # Erst jetzt Datei speichern — verhindert verwaiste Dateien bei
-            # nicht-existenten Entities
-            storage_path = storage.save(zoo, entity_type, safe_filename, file)
-            actual_size  = os.path.getsize(storage.full_path(storage_path))
+            # nicht-existenten Entities.
+            # storage.save() liefert den vollen relativen Pfad (Ordner + Datei).
+            # Konvention in der DB: storage_path = Ordner (endet auf '/'),
+            # filename separat. Daher den vollen Pfad wieder aufteilen.
+            full_rel_path = storage.save(zoo, entity_type, safe_filename, file)
+            actual_size   = os.path.getsize(storage.full_path(full_rel_path))
+            storage_path  = os.path.dirname(full_rel_path) + "/"   # "zoo/typ/" 
 
             cur.execute("""
                 INSERT INTO zoo.media
@@ -212,11 +217,16 @@ def upload_media(entity_type, entity_id):
             # Auto-Link: media_id direkt auf der Entity-Tabelle setzen,
             # damit kein separater PUT nötig ist.
             # species + enclosure_species: bereits weiter oben erledigt.
-            # domain + zoo: kein einzelnes Bild-Feld → kein Auto-Link.
+            # zoo: mehrere spezifische Felder (icon + 5 overlays) → kein Auto-Link.
+            # location + domain: label='icon' → icon_media_id, sonst image_media_id.
             _LINK = {
-                "house":     ("zoo.houses",     "image_media_id"),
-                "enclosure": ("zoo.enclosures", "image_media_id"),
+                "house":     ("zoo.houses",
+                              "icon_media_id" if label == "icon" else "image_media_id"),
+                "enclosure": ("zoo.enclosures",
+                              "icon_media_id" if label == "icon" else "image_media_id"),
                 "location":  ("zoo.locations",
+                              "icon_media_id" if label == "icon" else "image_media_id"),
+                "domain":    ("zoo.domains",
                               "icon_media_id" if label == "icon" else "image_media_id"),
             }
             if entity_type in _LINK:
@@ -234,12 +244,19 @@ def upload_media(entity_type, entity_id):
                    zoo_id=zoo_id, target_type=entity_type, target_id=entity_id,
                    details={"media_id": new_id, "filename": safe_filename,
                              "mime_type": mime_type, "label": label})
-        return jsonify({"id": new_id, "url": storage.url(storage_path), "message": "Uploaded"}), 201
+        return jsonify({"id": new_id,
+                        "url": storage.url(storage_path + safe_filename),
+                        "message": "Uploaded"}), 201
 
     except Exception:
         logging.exception("Exception in POST /api/v1/media")
-        if storage_path:
-            storage.delete(storage_path)
+        # full_rel_path ist der vollständige Pfad zur Datei (für delete).
+        # None wenn der Fehler vor storage.save() auftrat.
+        if full_rel_path:
+            try:
+                storage.delete(full_rel_path)
+            except Exception:
+                pass
         if conn:
             try:
                 conn.rollback()
@@ -266,7 +283,7 @@ def delete_media(media_id):
         conn = get_pg_connection()
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
-                SELECT m.storage_path, z.slug AS zoo_slug
+                SELECT m.storage_path, m.filename, m.zoo_id, z.slug AS zoo_slug
                 FROM zoo.media m
                 LEFT JOIN zoo.zoos z ON z.id = m.zoo_id
                 WHERE m.id = %s
@@ -278,7 +295,7 @@ def delete_media(media_id):
             if row["zoo_slug"] != zoo:
                 return jsonify({"error": "Unauthorized"}), 403
 
-            storage.delete(row["storage_path"])
+            storage.delete(row["storage_path"] + row["filename"])
             cur.execute("DELETE FROM zoo.media WHERE id = %s", (media_id,))
         # media_version wird NICHT mehr hier erhoeht.
         # Einzige Quelle der Wahrheit: writer.py (Manifest-Hash beim Export).
