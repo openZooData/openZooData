@@ -38,19 +38,22 @@ def get_enclosures(zoo):
                 SELECT
                     e.id, e.name, e.sort_order, e.domain_id,
                     d.name AS domain_name,
-                    e.image_media_id,
+                    e.image_media_id, e.icon_media_id,
                     mimg.storage_path || mimg.filename AS image_path,
+                    mi.storage_path   || mi.filename   AS icon_path,
                     gp.latitude, gp.longitude,
                     COUNT(es.id) AS species_count
                 FROM zoo.enclosures e
                 JOIN zoo.zoos z ON z.id = e.zoo_id
                 LEFT JOIN zoo.domains d ON d.id = e.domain_id
                 LEFT JOIN zoo.media mimg ON mimg.id = e.image_media_id
+                LEFT JOIN zoo.media mi   ON mi.id   = e.icon_media_id
                 LEFT JOIN zoo.geo_points gp
                        ON gp.entity_type = 'enclosure' AND gp.entity_id = e.id
                 LEFT JOIN zoo.enclosure_species es ON es.enclosure_id = e.id
                 WHERE z.slug = %s
                 GROUP BY e.id, d.name, mimg.storage_path, mimg.filename,
+                         mi.storage_path, mi.filename,
                          gp.latitude, gp.longitude
                 ORDER BY e.sort_order, e.name
             """, (zoo,))
@@ -82,11 +85,13 @@ def get_enclosure(zoo, enclosure_id):
                     e.id, e.name, e.sort_order, e.domain_id,
                     d.name AS domain_name,
                     mimg.storage_path || mimg.filename AS image_path,
+                    mi.storage_path   || mi.filename   AS icon_path,
                     gp.latitude, gp.longitude
                 FROM zoo.enclosures e
                 JOIN zoo.zoos z ON z.id = e.zoo_id
                 LEFT JOIN zoo.domains d ON d.id = e.domain_id
                 LEFT JOIN zoo.media mimg ON mimg.id = e.image_media_id
+                LEFT JOIN zoo.media mi   ON mi.id   = e.icon_media_id
                 LEFT JOIN zoo.geo_points gp
                        ON gp.entity_type = 'enclosure' AND gp.entity_id = e.id
                 WHERE e.id = %s AND z.slug = %s

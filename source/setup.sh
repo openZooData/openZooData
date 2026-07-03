@@ -1,115 +1,82 @@
-#!/bin/bash
-# ============================================================
-# ZooGuide Server — Setup Script
-# Ausführen nach einem frischen git clone auf einem neuen Server
+import os
+from pathlib import Path
+
+
+# Project root is one level above /source.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+# Media files are stored below the media root.
+# Default:
+#   <project-root>/media/<zoo>/<entity_type>/<filename>
 #
-# Voraussetzungen:
-#   - Python 3.11 installiert
-#   - ~/.env mit allen Credentials befüllt (siehe env_template.txt)
-#   - Git Repo bereits geklont nach ~/
-#
-# Aufruf:
-#   chmod +x setup.sh
-#   ./setup.sh
-# ============================================================
+# Can be overridden with:
+#   STORAGE_DIR=/absolute/path/to/media
+STORAGE_DIR = os.environ.get("STORAGE_DIR", str(PROJECT_ROOT / "media"))
 
-set -e  # Abbrechen bei Fehler
 
-echo "=============================================="
-echo " ZooGuide Server Setup"
-echo "=============================================="
+class FilesystemBackend:
+    def _safe_relative_path(self, *parts: str) -> str:
+        """
+        Build a safe relative path below STORAGE_DIR.
 
-# ------------------------------------------------------
-# 1. Prüfen ob .env vorhanden
-# ------------------------------------------------------
-echo ""
-echo "[1/6] Prüfe .env..."
-if [ ! -f ~/.env ]; then
-    echo "FEHLER: ~/.env nicht gefunden!"
-    echo "Bitte ~/.env anlegen (siehe env_template.txt) und Setup erneut starten."
-    exit 1
-fi
+        The returned path never starts with a slash and rejects traversal
+        segments such as '..'. This keeps media files inside the configured
+        media root.
+        """
+        clean_parts = []
 
-# Pflichtfelder prüfen
-for VAR in DB_HOST DB_USER DB_PASSWORD DB_NAME PG_HOST PG_USER PG_PASSWORD; do
-    VALUE=$(grep "^${VAR}=" ~/.env | cut -d'=' -f2)
-    if [ -z "$VALUE" ]; then
-        echo "FEHLER: ${VAR} fehlt oder ist leer in ~/.env"
-        exit 1
-    fi
-done
-echo "   .env OK"
+        for part in parts:
+            if part is None:
+                raise ValueError("Path part must not be None")
 
-# ------------------------------------------------------
-# 2. JWT_SECRET generieren falls fehlend
-# ------------------------------------------------------
-echo ""
-echo "[2/6] Prüfe Secrets..."
-if ! grep -q "^JWT_SECRET=" ~/.env || [ -z "$(grep '^JWT_SECRET=' ~/.env | cut -d'=' -f2)" ]; then
-    echo "   Generiere JWT_SECRET..."
-    echo "JWT_SECRET=$(openssl rand -hex 32)" >> ~/.env
-fi
-echo "   Secrets OK"
+            part = str(part).strip().replace("\\", "/")
 
-# ------------------------------------------------------
-# 3. Virtualenv anlegen
-# ------------------------------------------------------
-echo ""
-echo "[3/6] Virtualenv anlegen..."
-if [ -d ~/myapi-env ]; then
-    echo "   ~/myapi-env existiert bereits — überspringe"
-else
-    python3 -m venv ~/myapi-env
-    echo "   Virtualenv angelegt"
-fi
+            if not part or part.startswith("/") or ".." in part.split("/"):
+                raise ValueError("Invalid path part")
 
-source ~/myapi-env/bin/activate
+            clean_parts.extend(p for p in part.split("/") if p)
 
-# ------------------------------------------------------
-# 4. Dependencies installieren
-# ------------------------------------------------------
-echo ""
-echo "[4/6] Dependencies installieren..."
-pip install -q -r ~/requirements.txt
-echo "   Dependencies installiert"
+        return os.path.join(*clean_parts)
 
-# ------------------------------------------------------
-# 5. Verzeichnisse anlegen
-# ------------------------------------------------------
-echo ""
-echo "[5/6] Verzeichnisse anlegen..."
-mkdir -p ~/sqlite
-mkdir -p ~/backup
-mkdir -p ~/storage
-echo "   sqlite/, backup/, storage/ OK"
+    def _full_path(self, relative_path: str) -> str:
+        storage_root = os.path.realpath(STORAGE_DIR)
+        full_path = os.path.realpath(os.path.join(storage_root, relative_path))
 
-# ------------------------------------------------------
-# 6. Server starten
-# ------------------------------------------------------
-echo ""
-echo "[6/6] Server starten..."
-pkill gunicorn 2>/dev/null || true
-sleep 1
-gunicorn --bind 127.0.0.1:5000 app:app --daemon
-sleep 2
+        if os.path.commonpath([full_path, storage_root]) != storage_root:
+            raise ValueError("Invalid storage path")
 
-# Status prüfen
-if pgrep gunicorn > /dev/null; then
-    echo "   Gunicorn läuft ✓"
-else
-    echo "   FEHLER: Gunicorn nicht gestartet — starte manuell mit:"
-    echo "   gunicorn --bind 127.0.0.1:5000 app:app"
-    exit 1
-fi
+        return full_path
 
-# ------------------------------------------------------
-# Fertig
-# ------------------------------------------------------
-echo ""
-echo "=============================================="
-echo " Setup abgeschlossen!"
-echo ""
-echo " Nächste Schritte:"
-echo "   1. SQLite Daten generieren: ~/export_all.sh"
-echo "   2. API testen:              curl http://127.0.0.1:5000/status"
-echo "=============================================="
+    def save(self, zoo: str, entity_type: str, filename: str, file_obj) -> str:
+        # Pfad-Konvention (einheitlich):
+        #   species (global)        -> species/<filename>
+        #   zoo-gebundene Entitäten  -> zoo/<slug>/<entity_type>/<filename>
+        if entity_type == "species":
+            relative_path = self._safe_relative_path(entity_type, filename)
+        else:
+            relative_path = self._safe_relative_path("zoo", zoo, entity_type, filename)
+
+        full_path = self._full_path(relative_path)
+
+        os.makedirs(os.path.dirname(full_path), exist_ok=True)
+        file_obj.save(full_path)
+
+        # Store relative path in DB, z.B.:
+        #   zoo/zoo_test1/domain/<filename>.jpg
+        #   species/<filename>.png
+        # Wird von full_path() gegen STORAGE_DIR aufgelöst.
+        return relative_path
+
+    def delete(self, storage_path: str) -> None:
+        full_path = self._full_path(storage_path)
+        if os.path.isfile(full_path):
+            os.remove(full_path)
+
+    def url(self, storage_path: str) -> str:
+        return f"/api/v1/files/{storage_path}"
+
+    def full_path(self, storage_path: str) -> str:
+        return self._full_path(storage_path)
+
+
+storage = FilesystemBackend()
