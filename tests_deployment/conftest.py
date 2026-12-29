@@ -25,6 +25,15 @@ from psycopg2.extensions import parse_dsn
 REPO = Path(__file__).resolve().parent.parent
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    # Damit Fixtures beim Aufräumen wissen, ob der Test gescheitert ist.
+    report = yield
+    if report.when == "call":
+        item.failed = report.failed
+    return report
+
+
 @pytest.fixture(scope="session")
 def admin_dsn():
     dsn = os.environ.get("OZD_TEST_PG_ADMIN")

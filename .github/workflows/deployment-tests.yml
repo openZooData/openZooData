@@ -1,0 +1,49 @@
+name: Deployment and API tests
+
+# Braucht keine Secrets: alle Installationen und Zugangsdaten werden im Lauf erzeugt.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [fast, container, api]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libmagic and pg_dump 18
+        if: matrix.part == 'fast'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libmagic1 postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+
+      - name: Run tests
+        run: scripts/test.sh ${{ matrix.part }}
+
+      - name: Upload container logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: container-logs-${{ matrix.part }}
+          path: test-logs/
+          if-no-files-found: ignore

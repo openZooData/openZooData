@@ -23,6 +23,9 @@ COMPOSE_FILE = REPO / "docker" / "compose.yaml"
 # Nur das Nötige: Variablen der Shell hätten Vorrang vor der .env der Tests.
 CLEAN_ENV = {k: os.environ[k] for k in ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG") if k in os.environ}
 ADMIN = "admin@example.test"
+# Eigener Name und eigenes Image, damit eine laufende Installation unberührt bleibt.
+PREFIX = os.environ.get("OZD_TEST_PREFIX", "ozdtest")
+IMAGE = "openzoodata:test"
 
 pytestmark = pytest.mark.skipif(not os.environ.get("OZD_TEST_DOCKER"), reason="OZD_TEST_DOCKER nicht gesetzt")
 
@@ -36,7 +39,7 @@ def sh(*args, check=True, timeout=900):
 
 class Stack:
     def __init__(self, root, scheme="http", setup_args=(), extra=None, overrides=()):
-        self.project = f"ozdtest{uuid.uuid4().hex[:8]}"
+        self.project = f"{PREFIX}{uuid.uuid4().hex[:8]}"
         self.port = free_port()
         self.url = f"{scheme}://localhost:{self.port}"
         root.mkdir()
@@ -45,7 +48,8 @@ class Stack:
         self.env_file = root / ".env"
         self.settings = dict(line.split("=", 1) for line in self.env_file.read_text().splitlines())
         port_key = "HTTPS_PORT" if scheme == "https" else "APP_PORT"
-        self.settings.update({port_key: str(self.port), "HTTP_PORT": str(free_port()), **(extra or {})})
+        self.settings.update({port_key: str(self.port), "HTTP_PORT": str(free_port()),
+                              "OZD_IMAGE": IMAGE, **(extra or {})})
         if scheme == "https":
             self.settings["APP_PORT"] = str(free_port())
         self.files = [COMPOSE_FILE, *overrides]
@@ -87,7 +91,7 @@ class Stack:
 
 
 @pytest.fixture
-def stacks(tmp_path):
+def stacks(tmp_path, request):
     created = []
 
     def factory(**kwargs):
@@ -96,16 +100,21 @@ def stacks(tmp_path):
 
     yield factory
     for stack in created:
+        if getattr(request.node, "failed", True):
+            logs = REPO / "test-logs"
+            logs.mkdir(exist_ok=True)
+            output = stack.compose("--profile", "db", "--profile", "tls", "logs", "--no-color", check=False)
+            (logs / f"{stack.project}.log").write_text(output.stdout)
         stack.compose("--profile", "db", "--profile", "tls", "down", "-v", "--remove-orphans", check=False)
 
 
 @pytest.fixture(scope="module", autouse=True)
 def image():
-    sh("docker", "build", "-q", "-t", "openzoodata:local", str(REPO))
+    sh("docker", "build", "-q", "-t", IMAGE, str(REPO))
 
 
 def test_image_contains_no_secrets_and_runs_without_root():
-    listing = sh("docker", "run", "--rm", "openzoodata:local", "sh", "-c",
+    listing = sh("docker", "run", "--rm", IMAGE, "sh", "-c",
                  "id -u; find /app /data -name '.env*' -o -name '*.log' -o -name '*.dump'; "
                  "find /data /app -type f \\( -name '*.png' -o -name '*.jpg' \\); ls /app").stdout.split()
     assert listing == ["10001", "LICENSE", "source"]
@@ -182,7 +191,7 @@ def test_export_longer_than_sixty_seconds_completes(stacks, tmp_path):
 
 
 def test_external_database_servers(stacks, tmp_path):
-    network = f"ozdext{uuid.uuid4().hex[:8]}"
+    network = f"{PREFIX}ext{uuid.uuid4().hex[:8]}"
     password = uuid.uuid4().hex
     servers = {name: f"{network}-{name}" for name in ("zoo", "auth")}
     override = tmp_path / "network.yaml"

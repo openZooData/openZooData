@@ -205,6 +205,8 @@ cd docker
 docker compose up -d --build
 ```
 
+Run all tests with `scripts/test.sh` ([docs/testing.md](docs/testing.md)).
+
 To run without Docker:
 
 ### 1. Clone the repository

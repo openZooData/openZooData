@@ -1,0 +1,2 @@
+# Tests, die übersprungen werden dürfen: "<datei>::<test>  Begründung".
+# Jeder andere Übersprung lässt den API-Lauf scheitern.

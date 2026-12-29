@@ -8,7 +8,7 @@ Migration v7:
 
 .env Einträge (zusätzlich zu conftest):
   TEST_APP_TOKEN=<App-Token>             ← Community-Requests (Feedback einreichen)
-  TEST_ENCLOSURE_ID=<enclosure.id>
+  TEST_ENCLOSURE_SPECIES_ID=<enclosure_species.id>
   TEST_SPECIES_ID=<species.id>
   TEST_ENRICHMENT_TEXT_ID=<species_texts.id>
 """
@@ -36,11 +36,24 @@ def community_headers(app_token):
     return {"Authorization": f"Bearer {app_token}"}
 
 
+def submit(base_url, zoo, headers, body):
+    """
+    Meldung senden. Der Server erlaubt 2 je Minute und Token; dann wird einmal
+    gewartet, damit der Test prüft statt übersprungen zu werden.
+    """
+    url = f"{base_url}/api/v1/zoos/{zoo}/feedback"
+    resp = requests.post(url, headers=headers, json=body)
+    if resp.status_code == 429:
+        time.sleep(61)
+        resp = requests.post(url, headers=headers, json=body)
+    return resp
+
+
 @pytest.fixture(scope="session")
-def feedback_enclosure_id():
-    val = os.getenv("TEST_ENCLOSURE_ID")
+def feedback_enclosure_species_id():
+    val = os.getenv("TEST_ENCLOSURE_SPECIES_ID")
     if not val:
-        pytest.skip("TEST_ENCLOSURE_ID nicht gesetzt")
+        pytest.skip("TEST_ENCLOSURE_SPECIES_ID nicht gesetzt")
     return int(val)
 
 
@@ -67,30 +80,22 @@ def contributor_uuid():
 
 @pytest.fixture(scope="session")
 def created_feedback_id(base_url, test_zoo, community_headers,
-                        contributor_uuid, feedback_enclosure_id):
-    resp = requests.post(
-        f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-        headers=community_headers,
-        json={"feedback_type_id": 1, "contributor_id": contributor_uuid,
-              "enclosure_id": feedback_enclosure_id, "value_time": "14:00"}
+                        contributor_uuid, feedback_enclosure_species_id):
+    resp = submit(base_url, test_zoo, community_headers,
+        {"feedback_type_id": 1, "contributor_id": contributor_uuid,
+              "enclosure_species_id": feedback_enclosure_species_id, "value_time": "14:00"}
     )
-    if resp.status_code == 429:
-        pytest.skip("Rate Limit erreicht")
     assert resp.status_code == 201, f"Feedback anlegen fehlgeschlagen: {resp.text}"
     return resp.json()["id"]
 
 
 @pytest.fixture(scope="session")
-def created_feedback_id_2(base_url, test_zoo, community_headers, feedback_enclosure_id):
-    resp = requests.post(
-        f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-        headers=community_headers,
-        json={"feedback_type_id": 2, "contributor_id": str(uuid.uuid4()),
-              "enclosure_id": feedback_enclosure_id,
+def created_feedback_id_2(base_url, test_zoo, community_headers, feedback_enclosure_species_id):
+    resp = submit(base_url, test_zoo, community_headers,
+        {"feedback_type_id": 2, "contributor_id": str(uuid.uuid4()),
+              "enclosure_species_id": feedback_enclosure_species_id,
               "value_latitude": 52.279, "value_longitude": 7.433}
     )
-    if resp.status_code == 429:
-        pytest.skip("Rate Limit erreicht")
     assert resp.status_code == 201
     return resp.json()["id"]
 
@@ -139,12 +144,12 @@ def test_feedback_types_cache_control(base_url, app_token_headers):
 ###############################################################################
 
 @pytest.mark.feedback
-def test_feedback_post_no_auth(base_url, test_zoo, feedback_enclosure_id):
+def test_feedback_post_no_auth(base_url, test_zoo, feedback_enclosure_species_id):
     """POST /feedback ohne Auth → 403"""
     resp = requests.post(
         f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
         json={"feedback_type_id": 1, "contributor_id": str(uuid.uuid4()),
-              "enclosure_id": feedback_enclosure_id, "value_time": "10:00"}
+              "enclosure_species_id": feedback_enclosure_species_id, "value_time": "10:00"}
     )
     assert resp.status_code == 403
 
@@ -152,22 +157,18 @@ def test_feedback_post_no_auth(base_url, test_zoo, feedback_enclosure_id):
 @pytest.mark.feedback
 def test_feedback_post_missing_type(base_url, test_zoo, community_headers, contributor_uuid):
     """POST ohne feedback_type_id → 400"""
-    resp = requests.post(
-        f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-        headers=community_headers,
-        json={"contributor_id": contributor_uuid}
+    resp = submit(base_url, test_zoo, community_headers,
+        {"contributor_id": contributor_uuid}
     )
     assert resp.status_code == 400
 
 
 @pytest.mark.feedback
 def test_feedback_post_missing_contributor(base_url, test_zoo,
-                                           community_headers, feedback_enclosure_id):
+                                           community_headers, feedback_enclosure_species_id):
     """POST ohne contributor_id → 400"""
-    resp = requests.post(
-        f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-        headers=community_headers,
-        json={"feedback_type_id": 1, "enclosure_id": feedback_enclosure_id,
+    resp = submit(base_url, test_zoo, community_headers,
+        {"feedback_type_id": 1, "enclosure_species_id": feedback_enclosure_species_id,
               "value_time": "10:00"}
     )
     assert resp.status_code == 400
@@ -177,10 +178,8 @@ def test_feedback_post_missing_contributor(base_url, test_zoo,
 def test_feedback_post_invalid_type_id(base_url, test_zoo,
                                        community_headers, contributor_uuid):
     """POST mit ungültiger feedback_type_id → 400"""
-    resp = requests.post(
-        f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-        headers=community_headers,
-        json={"feedback_type_id": 999, "contributor_id": contributor_uuid}
+    resp = submit(base_url, test_zoo, community_headers,
+        {"feedback_type_id": 999, "contributor_id": contributor_uuid}
     )
     assert resp.status_code in (400, 429)
 
@@ -188,7 +187,7 @@ def test_feedback_post_invalid_type_id(base_url, test_zoo,
 @pytest.mark.feedback
 @pytest.mark.write
 def test_feedback_post_feeding_time(base_url, test_zoo, community_headers,
-                                    feedback_enclosure_id, created_feedback_id):
+                                    feedback_enclosure_species_id, created_feedback_id):
     """Feedback Typ 1 wurde angelegt → ID vorhanden"""
     assert isinstance(created_feedback_id, int) and created_feedback_id > 0
 
@@ -196,7 +195,7 @@ def test_feedback_post_feeding_time(base_url, test_zoo, community_headers,
 @pytest.mark.feedback
 @pytest.mark.write
 def test_feedback_post_position(base_url, test_zoo, community_headers,
-                                feedback_enclosure_id, created_feedback_id_2):
+                                feedback_enclosure_species_id, created_feedback_id_2):
     """Feedback Typ 2 wurde angelegt → ID vorhanden"""
     assert isinstance(created_feedback_id_2, int) and created_feedback_id_2 > 0
 
@@ -204,15 +203,13 @@ def test_feedback_post_position(base_url, test_zoo, community_headers,
 @pytest.mark.feedback
 @pytest.mark.write
 def test_feedback_post_new_species_wikidata(base_url, test_zoo,
-                                            community_headers, feedback_enclosure_id):
+                                            community_headers, feedback_enclosure_species_id):
     """POST Typ 3 → 201"""
-    resp = requests.post(
-        f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-        headers=community_headers,
-        json={"feedback_type_id": 3, "contributor_id": str(uuid.uuid4()),
-              "enclosure_id": feedback_enclosure_id, "value_wikidata_id": "Q140"}
+    resp = submit(base_url, test_zoo, community_headers,
+        {"feedback_type_id": 3, "contributor_id": str(uuid.uuid4()),
+              "enclosure_species_id": feedback_enclosure_species_id, "value_wikidata_id": "Q140"}
     )
-    assert resp.status_code in (201, 429)
+    assert resp.status_code == 201
 
 
 @pytest.mark.feedback
@@ -221,15 +218,12 @@ def test_feedback_post_text_helpful_no_review(base_url, test_zoo,
                                               community_headers,
                                               feedback_enrichment_text_id):
     """POST Typ 9 → 201, status=None"""
-    resp = requests.post(
-        f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-        headers=community_headers,
-        json={"feedback_type_id": 9, "contributor_id": str(uuid.uuid4()),
+    resp = submit(base_url, test_zoo, community_headers,
+        {"feedback_type_id": 9, "contributor_id": str(uuid.uuid4()),
               "value_enrichment_text_id": feedback_enrichment_text_id}
     )
-    assert resp.status_code in (201, 429)
-    if resp.status_code == 201:
-        assert resp.json().get("status") is None
+    assert resp.status_code == 201
+    assert resp.json().get("status") is None
 
 
 @pytest.mark.feedback
@@ -240,13 +234,11 @@ def test_feedback_post_text_helpful_duplicate(base_url, test_zoo,
     uid  = str(uuid.uuid4())
     body = {"feedback_type_id": 9, "contributor_id": uid,
             "value_enrichment_text_id": feedback_enrichment_text_id}
-    r1 = requests.post(f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-                       headers=community_headers, json=body)
-    if r1.status_code == 429:
-        pytest.skip("Rate Limit")
+    r1 = submit(base_url, test_zoo, community_headers,
+        body)
     assert r1.status_code == 201
-    r2 = requests.post(f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
-                       headers=community_headers, json=body)
+    r2 = submit(base_url, test_zoo, community_headers,
+        body)
     assert r2.status_code == 409
 
 
@@ -458,7 +450,7 @@ def test_feedback_rate_limit_uuid(base_url, test_zoo,
     time.sleep(62)
     uid  = str(uuid.uuid4())
     body = {"feedback_type_id": 1, "contributor_id": uid,
-            "enclosure_id": created_enclosure_id, "value_time": "11:00"}
+            "enclosure_species_id": created_enclosure_id, "value_time": "11:00"}
     r1 = requests.post(f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
                        headers=community_headers, json=body)
     r2 = requests.post(f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
