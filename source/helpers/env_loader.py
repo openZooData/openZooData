@@ -9,18 +9,18 @@ Suchreihenfolge:
   2. ~/api/openZooData/.env     (Hetzner-Server)
   3. ~/.env                     (Fallback legacy)
 
-Die erste gefundene Datei gewinnt. Keine Datei → RuntimeError.
+Die erste gefundene Datei gewinnt. Die Datei ist optional: ohne sie gelten
+die Umgebungsvariablen (Container). Bereits gesetzte Variablen haben Vorrang.
 """
 
 from pathlib import Path
 from dotenv import load_dotenv
 
 
-def load_env() -> Path:
+def load_env() -> Path | None:
     """
     Lädt die .env-Datei aus dem ersten gefundenen Pfad.
-    Gibt den tatsächlich geladenen Pfad zurück.
-    Wirft RuntimeError wenn keine .env gefunden wurde.
+    Gibt den geladenen Pfad zurück oder None, wenn es keine gibt.
     """
     candidates = [
         # 1. Zwei Ebenen über diesem File: openZooData/.env
@@ -36,7 +36,4 @@ def load_env() -> Path:
             load_dotenv(dotenv_path=path)
             return path
 
-    raise RuntimeError(
-        "Keine .env-Datei gefunden. Gesucht in:\n"
-        + "\n".join(f"  {p}" for p in candidates)
-    )
+    return None

@@ -48,6 +48,7 @@ PGPASSWORD="$PG_PASSWORD" psql \
         DROP SCHEMA IF EXISTS auth CASCADE;
         DROP SCHEMA IF EXISTS community CASCADE;
         DROP SCHEMA IF EXISTS zoo CASCADE;
+        DROP TABLE IF EXISTS public.schema_migrations;
 
     "
 echo

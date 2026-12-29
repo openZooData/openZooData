@@ -9,18 +9,28 @@ sys.path.insert(0, str(Path(__file__).parent))
 from helpers.env_loader import load_env
 load_env()
 
+from helpers import config_check
+config_check.require()
+
 # Jetzt erst alle anderen Imports
 from flask import Flask, jsonify, request
 from extensions import limiter
+from helpers.paths import SQLITE_DIR
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.exceptions import HTTPException
 
 app = Flask(__name__)
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+# Weitergeleitete Absenderadressen nur von so vielen Proxys übernehmen, wie
+# tatsächlich davorstehen. Ohne Proxy gilt die Verbindungsadresse.
+TRUSTED_PROXIES = int(os.getenv("TRUSTED_PROXIES") or 0)
+if TRUSTED_PROXIES > 0:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=TRUSTED_PROXIES, x_proto=1)
 app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 limiter.init_app(app)
+# Ohne LOG_FILE landet das Protokoll auf der Standardausgabe.
+_log_file = os.getenv("LOG_FILE")
 logging.basicConfig(
-    filename="flask-error.log",
+    **({"filename": _log_file} if _log_file else {"stream": sys.stdout}),
     level=logging.WARNING,
     format="%(asctime)s %(levelname)s:%(name)s:%(message)s",
     datefmt="%Y-%m-%d %H:%M:%S"
@@ -116,10 +126,9 @@ def status_details():
         checks["db_auth"] = "error"
         healthy = False
 
-    sqlite_dir = os.path.join(os.path.expanduser("~"), "sqlite")
     checks["sqlite_files"] = len([
-        f for f in os.listdir(sqlite_dir) if f.endswith(".sqlite.gz")
-    ]) if os.path.isdir(sqlite_dir) else 0
+        f for f in os.listdir(SQLITE_DIR) if f.endswith(".sqlite.gz")
+    ]) if os.path.isdir(SQLITE_DIR) else 0
 
     return jsonify({
         "status": "ok" if healthy else "degraded",

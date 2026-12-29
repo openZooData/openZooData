@@ -3,7 +3,7 @@
 feedback_aggregate.py — Täglicher Cron-Job: Typ 9/10 aggregieren + löschen
 ===========================================================================
 Aggregiert text_helpful (9) und text_excellent (10) Rohdaten in Zählspalten
-auf enrichment_texts, löscht danach die Rohdaten (DSGVO-konform).
+auf species_texts, löscht danach die Rohdaten (DSGVO-konform).
 
 Cron-Eintrag (täglich 03:00):
     0 3 * * * /usr/home/gkgwsr/myapi-env/bin/python3 /usr/home/gkgwsr/tools/feedback_aggregate.py
@@ -78,7 +78,7 @@ def aggregate_and_cleanup(dry_run=False):
             log.info(f"Texte mit neuen Bewertungen: {len(counts)}")
 
             # ------------------------------------------------------------------
-            # 2. Zählspalten auf enrichment_texts aktualisieren
+            # 2. Zählspalten auf species_texts aktualisieren
             # ------------------------------------------------------------------
             for row in counts:
                 log.info(
@@ -87,7 +87,7 @@ def aggregate_and_cleanup(dry_run=False):
                 )
                 if not dry_run:
                     cur.execute("""
-                        UPDATE enrichment_texts SET
+                        UPDATE species_texts SET
                             helpful_count   = helpful_count   + %s,
                             excellent_count = excellent_count + %s
                         WHERE id = %s

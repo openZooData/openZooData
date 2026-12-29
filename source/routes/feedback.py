@@ -77,7 +77,7 @@ def get_device_key():
             auth_header.removeprefix("Bearer ").strip().encode()
         ).hexdigest()[:16]
         return f"token:{token_hash}"
-    return f"ip:{request.headers.get('X-Forwarded-For', request.remote_addr)}"
+    return f"ip:{request.remote_addr}"
 
 
 # ---------------------------------------------------------------------------

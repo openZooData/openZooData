@@ -3,12 +3,11 @@ import logging
 from flask import Blueprint, jsonify, request, send_file, Response
 from helpers.auth_utils import require_app_token
 from helpers.coordinates import is_valid_slug
+from helpers.paths import SQLITE_DIR
 from db import get_pg_connection
 from extensions import limiter
 
 sqlite_bp = Blueprint("sqlite", __name__)
-
-SQLITE_DIR = os.path.join(os.path.expanduser("~"), "sqlite")
 
 
 @sqlite_bp.route("/db/<zoo>", methods=["GET"])

@@ -1,0 +1,10 @@
+# Nur ausdrücklich Benötigtes gelangt in den Build.
+*
+!source
+!LICENSE
+**/.env*
+**/__pycache__
+**/*.py[cod]
+**/*.log
+**/.DS_Store
+**/.pytest_cache
