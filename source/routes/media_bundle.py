@@ -25,10 +25,9 @@ from db import get_pg_connection
 from extensions import limiter
 from helpers.auth_utils import require_app_token
 from helpers.coordinates import is_valid_slug
+from helpers.paths import SQLITE_DIR
 
 media_bundle_bp = Blueprint("media_bundle", __name__)
-
-SQLITE_DIR = os.path.join(os.path.expanduser("~"), "sqlite")
 
 
 @media_bundle_bp.route("/media-bundle/<zoo>", methods=["GET"])

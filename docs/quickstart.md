@@ -44,11 +44,16 @@ CREATE DATABASE "openZooData_auth";
 
 ---
 
-## 3. Apply Schemas
+## 3. Apply Migrations
+
+Tables and master data are created by the migrations in `source/migrations/`
+(needs the environment from the next step; the database user must own both
+databases):
 
 ```bash
-psql -d openZooData -f source/schema/zoo_schema.sql
-psql -d openZooData_auth -f source/schema/auth_schema.sql
+python3 source/tools/migrate.py          # create or update
+python3 source/tools/migrate.py status   # applied and pending steps
+python3 source/tools/migrate.py adopt    # take over an existing installation once
 ```
 
 ---
@@ -56,10 +61,10 @@ psql -d openZooData_auth -f source/schema/auth_schema.sql
 ## 4. Configure Environment
 
 ```bash
-cp source/env.example source/.env
+cp source/env.example .env
 ```
 
-Edit `source/.env`:
+Edit `.env`:
 
 ```env
 PG_HOST=localhost

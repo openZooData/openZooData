@@ -19,6 +19,8 @@ try:
 except RuntimeError:
     pass  # Variablen evtl. schon vom Eltern-Prozess vererbt
 
+from helpers.paths import SQLITE_DIR
+
 PG_CONFIG = {
     "host":     os.environ.get("PG_HOST"),
     "user":     os.environ.get("PG_USER"),
@@ -28,6 +30,6 @@ PG_CONFIG = {
     "options":  "-c search_path=zoo,public",
 }
 
-OUTPUT_DIR  = Path.home() / "sqlite"
+OUTPUT_DIR  = Path(SQLITE_DIR)
 STORAGE_DIR = os.environ.get("STORAGE_DIR",
                        str(Path(__file__).resolve().parent.parent.parent.parent / "media"))

@@ -125,7 +125,7 @@ Client applications such as ZooGuide or ZooCreator can consume or edit OpenZooDa
 | Health Checks | ✅ | Deployment and monitoring endpoints |
 | Test Suite | ✅ | API, security and RBAC tests |
 | OCR-Assisted Workflows | 🚧 | Used by companion tooling such as ZooCreator |
-| Docker Deployment | Planned | Containerized deployment for easier self-hosting |
+| Docker Deployment | ✅ | Self-hosting with Docker Compose, see [docs/docker.md](docs/docker.md) |
 | Darwin Core Export | Planned | Future export mapping for biodiversity publishing workflows |
 | Android Client Support | Planned | Offline bundles are designed to be client-agnostic |
 
@@ -197,6 +197,18 @@ The live deployment is intended to demonstrate the public read model. Protected 
 
 ## Quick Start
 
+With Docker (details in [docs/docker.md](docs/docker.md)):
+
+```bash
+cd docker
+./setup.sh admin@example.org http://localhost:5001
+docker compose up -d --build
+```
+
+Run all tests with `scripts/test.sh` ([docs/testing.md](docs/testing.md)).
+
+To run without Docker:
+
 ### 1. Clone the repository
 
 ```bash
@@ -213,20 +225,23 @@ CREATE DATABASE "openZooData";
 CREATE DATABASE "openZooData_auth";
 ```
 
-Apply the schemas:
+Tables and master data are created by the migrations in `source/migrations/`
+(needs the environment from the next step; the database user must own both
+databases):
 
 ```bash
-psql -d openZooData -f source/schema/zoo_schema.sql
-psql -d openZooData_auth -f source/schema/auth_schema.sql
+python3 source/tools/migrate.py          # create or update
+python3 source/tools/migrate.py status   # applied and pending steps
+python3 source/tools/migrate.py adopt    # take over an existing installation once
 ```
 
 ### 3. Configure environment
 
 ```bash
-cp source/env.example source/.env
+cp source/env.example .env
 ```
 
-Edit `source/.env` and set at least:
+Edit `.env` and set at least:
 
 ```env
 PG_HOST=localhost
@@ -492,7 +507,7 @@ openZooData/
 │   ├── app.py
 │   ├── routes/
 │   ├── helpers/
-│   ├── schema/
+│   ├── migrations/
 │   └── tools/
 ├── tests/
 │   ├── conftest.py
@@ -620,7 +635,7 @@ The public server and API are under active development. APIs may still change be
 
 ### Planned
 
-- [ ] Docker deployment
+- [x] Docker deployment
 - [ ] Darwin Core Archive export
 - [ ] Public federation directory
 - [ ] Android client support

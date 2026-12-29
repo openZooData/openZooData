@@ -1,0 +1,163 @@
+# OpenZooData als Container. Anleitung: docs/docker.md
+name: openzoodata
+
+x-app: &app
+  image: ${OZD_IMAGE:-openzoodata:local}
+  build:
+    context: ..
+  environment: &environment
+    PG_HOST: ${PG_HOST:-db}
+    PG_PORT: ${PG_PORT:-5432}
+    PG_USER: ${PG_USER:-openzoodata}
+    PG_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD fehlt}
+    PG_NAME: ${PG_NAME:-ozd_zoo}
+    AUTH_HOST: ${AUTH_HOST:-db}
+    AUTH_PORT: ${AUTH_PORT:-5432}
+    AUTH_USER: ${AUTH_USER:-openzoodata_auth}
+    AUTH_PASSWORD: ${AUTH_PASSWORD:?AUTH_PASSWORD fehlt}
+    AUTH_NAME: ${AUTH_NAME:-ozd_auth}
+    JWT_SECRET: ${JWT_SECRET:?JWT_SECRET fehlt}
+    HEALTH_CHECK_KEY: ${HEALTH_CHECK_KEY:?HEALTH_CHECK_KEY fehlt}
+    PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL fehlt}
+    REDIS_URL: redis://redis:6379/0
+    TRUSTED_PROXIES: ${TRUSTED_PROXIES:-0}
+    GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+    GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-330}
+    ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    OPENAI_API_KEY_1: ${OPENAI_API_KEY_1:-}
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_PORT: ${SMTP_PORT:-587}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    SMTP_FROM: ${SMTP_FROM:-}
+    TZ: ${TZ:-Europe/Berlin}
+    DAILY_AT: ${DAILY_AT:-03:00}
+    BACKUP_KEEP: ${BACKUP_KEEP:-14}
+  volumes:
+    - media:/data/media
+    - sqlite:/data/sqlite
+
+services:
+  init:
+    <<: *app
+    command: ["python", "tools/init.py"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-5001}:5001"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/status', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      start_period: 20s
+
+  scheduler:
+    <<: *app
+    command: ["python", "tools/scheduler.py"]
+    restart: unless-stopped
+    init: true
+    volumes:
+      - media:/data/media
+      - sqlite:/data/sqlite
+      - backup:/data/backup
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  db:
+    profiles: [db]
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:-}
+      PG_USER: ${PG_USER:-openzoodata}
+      PG_PASSWORD: ${PG_PASSWORD}
+      PG_NAME: ${PG_NAME:-ozd_zoo}
+      AUTH_USER: ${AUTH_USER:-openzoodata_auth}
+      AUTH_PASSWORD: ${AUTH_PASSWORD}
+      AUTH_NAME: ${AUTH_NAME:-ozd_auth}
+    volumes:
+      - db:/var/lib/postgresql
+    configs:
+      - source: db_init
+        target: /docker-entrypoint-initdb.d/openzoodata.sh
+        mode: 0555
+    healthcheck:
+      # Über TCP: während der Ersteinrichtung lauscht der Server nur lokal.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  caddy:
+    profiles: [tls]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      OZD_DOMAIN: ${OZD_DOMAIN:-localhost}
+      TLS_DIRECTIVE: ${TLS_DIRECTIVE:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./certs:/certs:ro
+      - caddy_data:/data
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    depends_on:
+      - app
+
+# Direkt hier statt als eingebundene Dateien, damit die Installation mit dieser
+# einen Datei auskommt. $$ steht für ein $ im erzeugten Inhalt.
+configs:
+  # Läuft nur beim ersten Start der mitgelieferten Datenbank: Rollen ohne
+  # Superuser-Rechte als Eigentümerinnen der Zoo- und der Auth-Datenbank.
+  db_init:
+    content: |
+      #!/bin/bash
+      create() {
+          psql -v ON_ERROR_STOP=1 -U postgres -v role="$$1" -v password="$$2" -v database="$$3" <<'SQL'
+      SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'role', :'password')
+       WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'role') \gexec
+      SELECT format('CREATE DATABASE %I OWNER %I', :'database', :'role') \gexec
+      SQL
+      }
+      create "$$PG_USER" "$$PG_PASSWORD" "$$PG_NAME"
+      create "$$AUTH_USER" "$$AUTH_PASSWORD" "$$AUTH_NAME"
+  caddyfile:
+    content: |
+      {
+      	# Für Zugriffe über eine IP-Adresse (ohne SNI) im internen Netz.
+      	default_sni {$$OZD_DOMAIN}
+      }
+
+      {$$OZD_DOMAIN} {
+      	{$$TLS_DIRECTIVE}
+      	reverse_proxy app:5001
+      }
+
+volumes:
+  db:
+  media:
+  sqlite:
+  backup:
+  caddy_data:

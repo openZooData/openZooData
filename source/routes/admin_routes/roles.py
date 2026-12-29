@@ -10,7 +10,7 @@ from routes.admin_routes.helpers import (_get_zoo_id_by_slug, _is_super_admin,
 
 admin_roles_bp = Blueprint("admin_roles_bp", __name__)
 
-# Müssen exakt den CHECK-Constraints in auth_schema.sql entsprechen:
+# Müssen exakt den CHECK-Constraints in migrations/auth entsprechen:
 #   auth.user_zoo_roles.role    CHECK (role IN ('zoo_admin', 'editor', 'viewer'))
 #   auth.user_global_roles.role CHECK (role IN ('super_admin', 'moderator'))
 VALID_ZOO_ROLES = {"zoo_admin", "editor", "viewer"}

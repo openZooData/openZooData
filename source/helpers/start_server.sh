@@ -16,6 +16,10 @@ set +a
 
 source "$VENV_DIR/bin/activate"
 
+# Betrieb ohne Container: ein Proxy davor, Fehlerprotokoll als Datei.
+export TRUSTED_PROXIES="${TRUSTED_PROXIES:-1}"
+export LOG_FILE="${LOG_FILE:-flask-error.log}"
+
 env PYTHONPATH=source gunicorn \
   --bind "127.0.0.1:${PORT}" \
   --workers 2 \
