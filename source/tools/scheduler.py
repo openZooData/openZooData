@@ -3,7 +3,7 @@
 tools/scheduler.py — geplante Läufe der Container-Installation.
 
 - Übersetzungsprüfung alle 10 Minuten, nur mit OPENAI_API_KEY_1
-- Feedback-Auswertung und Backup täglich um DAILY_AT (Vorgabe 03:00, Zeitzone TZ)
+- Feedback-Auswertung, Kürzen alter IP-Adressen und Backup täglich um DAILY_AT (Vorgabe 03:00, Zeitzone TZ)
 
 Fehlt beim Start eine Sicherung aus den letzten 24 Stunden, läuft der
 Tageslauf sofort.
@@ -26,7 +26,7 @@ import backup  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [scheduler] %(message)s",
                     stream=sys.stdout)
 
-DAILY_JOBS = ("feedback_aggregate.py", "backup.py")
+DAILY_JOBS = ("feedback_aggregate.py", "audit_anonymize_ips.py", "backup.py")
 
 
 def run(script: str) -> bool:

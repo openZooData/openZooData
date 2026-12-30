@@ -45,13 +45,25 @@ INSERT INTO zoo.feeding_times (species_id, feeding_time, enclosure_species_id) V
 INSERT INTO zoo.births (zoo_id, species_id, birth_date, count, enclosure_species_id)
     VALUES (1, 2, DATE '2026-01-15', 1, 2);
 INSERT INTO zoo.zoo_opening_hours (zoo_id, day_of_week, open_time, close_time)
-    VALUES (1, 'monday', '09:00', '18:00');
+    VALUES (1, 0, '09:00', '18:00'), (1, NULL, '10:00', '16:00');
 
 INSERT INTO zoo.media (id, zoo_id, filename, storage_path, mime_type, entity_type, entity_id) VALUES
     (1, NULL, 'testloewe.png', 'species/', 'image/png', 'species', 1),
     (2, 1,    'icon.png', 'zoo/testzoo/zoo/', 'image/png', 'zoo', 1);
 UPDATE zoo.species SET icon_media_id = 1 WHERE id = 1;
 UPDATE zoo.zoos SET icon_media_id = 2 WHERE id = 1;
+
+-- Zweiter Zoo als Ziel für die Tests zur Trennung zwischen Zoos.
+INSERT INTO zoo.zoos (id, slug, name, city, country, is_active)
+    VALUES (2, 'nachbarzoo', 'Nachbarzoo', 'Musterstadt', 'Nirgendland', TRUE);
+INSERT INTO zoo.domains (id, zoo_id, name, sort_order) VALUES (3, 2, 'Nachbarbereich', 1);
+INSERT INTO zoo.houses (id, zoo_id, name, domain_id) VALUES (2, 2, 'Nachbarhaus', 3);
+INSERT INTO zoo.enclosures (id, zoo_id, name, domain_id) VALUES (2, 2, 'Nachbargehege', 3);
+INSERT INTO zoo.enclosure_species (id, zoo_id, species_id, domain_id, enclosure_id, count_adult)
+    VALUES (4, 2, 1, 3, 2, 1);
+INSERT INTO zoo.geo_points (entity_type, entity_id, latitude, longitude) VALUES
+    ('enclosure', 2, 20.001, 20.001),
+    ('house', 2, 20.002, 20.002);
 
 -- Die Zähler hinter die festen IDs setzen.
 SELECT setval(pg_get_serial_sequence('zoo.' || t, 'id'), 100)

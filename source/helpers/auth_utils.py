@@ -81,11 +81,18 @@ def verify_access_token() -> dict | None:
     try:
         conn = get_auth_connection()
         with conn.cursor() as cur:
+            # Das Token allein sagt nichts darüber, ob Benutzer und Tenant
+            # noch aktiv sind. Deaktivierung wirkt deshalb sofort.
             cur.execute("""
-                SELECT 1 FROM auth.revoked_tokens
-                WHERE jti = %s AND expires_at > NOW()
-            """, (jti,))
-            if cur.fetchone():
+                SELECT 1 FROM auth.users u
+                LEFT JOIN auth.tenants t ON t.id = u.tenant_id
+                WHERE u.id = %s
+                  AND u.is_active
+                  AND (u.tenant_id IS NULL OR t.is_active)
+                  AND NOT EXISTS (SELECT 1 FROM auth.revoked_tokens r
+                                  WHERE r.jti = %s AND r.expires_at > NOW())
+            """, (payload.get("sub"), jti))
+            if not cur.fetchone():
                 return None
     except Exception:
         logging.exception("JWT revocation check failed")

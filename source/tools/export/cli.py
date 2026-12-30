@@ -22,6 +22,11 @@ def parse_args() -> argparse.Namespace:
         metavar="SLUG",
         help="Zoo-Slug (z.B. zoo_berlin), wiederholbar"
     )
+    parser.add_argument(
+        "--no-version",
+        action="store_true",
+        help="data_version nicht erhöhen (die API tut das selbst)"
+    )
     args = parser.parse_args()
 
     if not args.all and not args.zoos:

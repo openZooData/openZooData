@@ -193,6 +193,10 @@ def grant_tenant_role(user_id):
                         (tenant_id,))
             if not cur.fetchone():
                 return jsonify({"error": "Tenant not found or inactive"}), 404
+            cur.execute("SELECT 1 FROM auth.users WHERE id = %s AND tenant_id = %s",
+                        (user_id, tenant_id))
+            if not cur.fetchone():
+                return jsonify({"error": "User does not belong to this tenant"}), 400
 
             cur.execute("""
                 INSERT INTO auth.user_tenant_roles (user_id, tenant_id, role, is_active)

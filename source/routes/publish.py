@@ -75,7 +75,7 @@ def publish_zoo(zoo):
             venv_python = sys.executable
 
             result = subprocess.run(
-                [venv_python, script_path, "--zoo", zoo],
+                [venv_python, script_path, "--zoo", zoo, "--no-version"],
                 capture_output=True,
                 text=True,
                 timeout=300,

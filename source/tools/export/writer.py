@@ -24,6 +24,7 @@ from .fetch import (    fetch_zoo, fetch_zoo_opening_hours, fetch_domains, fetch
     fetch_births, fetch_geo_points, fetch_translations, fetch_media,
 )
 from helpers.taxonomy_sync import sync_missing_taxonomy
+from helpers.weekdays import expand_for_export
 
 STATS_TABLES = [
     'species', 'species_texts', 'enclosures', 'enclosure_species',
@@ -88,12 +89,12 @@ def _do_export(pg, zoo_id: int, slug: str, output_path: Path):
         db.executemany("INSERT OR REPLACE INTO iucn_status VALUES (?,?,?,?)", iucn_status)
         db.executemany("INSERT OR REPLACE INTO iucn_trend VALUES (?,?,?)", iucn_trend)
         db.executemany("INSERT OR REPLACE INTO houses VALUES (?,?,?,?,?,?,?)", houses)
-        db.executemany("INSERT OR REPLACE INTO zoo_opening_hours VALUES (?,?,?,?,?,?,?,?)", zoo_opening_hrs)
-        db.executemany("INSERT OR REPLACE INTO house_opening_hours VALUES (?,?,?,?,?,?,?,?)", house_opening_hrs)
+        db.executemany("INSERT OR REPLACE INTO zoo_opening_hours VALUES (?,?,?,?,?,?,?,?,?)", expand_for_export(zoo_opening_hrs))
+        db.executemany("INSERT OR REPLACE INTO house_opening_hours VALUES (?,?,?,?,?,?,?,?,?)", expand_for_export(house_opening_hrs))
         db.executemany("INSERT OR REPLACE INTO enclosures VALUES (?,?,?,?,?,?,?,?,?,?)", enclosures)
         db.executemany("INSERT OR REPLACE INTO locations VALUES (?,?,?,?,?,?,?,?,?,?,?)", locations)
         db.executemany("INSERT OR REPLACE INTO location_species VALUES (?,?,?)", location_species)
-        db.executemany("INSERT OR REPLACE INTO opening_hours VALUES (?,?,?,?,?,?,?,?)", opening_hrs)
+        db.executemany("INSERT OR REPLACE INTO opening_hours VALUES (?,?,?,?,?,?,?,?,?)", expand_for_export(opening_hrs))
         db.executemany("INSERT OR REPLACE INTO species VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", species)
         db.executemany("INSERT OR REPLACE INTO species_texts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", species_texts)
         db.executemany("INSERT OR REPLACE INTO enclosure_species VALUES (?,?,?,?,?,?,?,?,?,?,?)", enc_species)

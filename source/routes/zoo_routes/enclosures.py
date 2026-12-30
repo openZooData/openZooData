@@ -23,6 +23,8 @@ from flask import Blueprint, jsonify, request
 from helpers.authz import require_zoo_access
 from helpers.audit import log_action
 from helpers.coordinates import is_valid_slug, round_coordinates
+from helpers.ownership import foreign_reference
+from helpers.feeding import replace_times
 from db import get_pg_connection
 from extensions import limiter
 
@@ -178,23 +180,10 @@ def create_enclosure(zoo):
             if not cur.fetchone():
                 return jsonify({"error": "Invalid species_id"}), 400
 
-            # Enclosure prüfen (muss zum Zoo gehören)
-            if enclosure_id is not None:
-                cur.execute("""
-                    SELECT id FROM zoo.enclosures
-                    WHERE id = %s AND zoo_id = %s
-                """, (enclosure_id, zoo_id))
-                if not cur.fetchone():
-                    return jsonify({"error": "Invalid enclosure_id"}), 400
-
-            # House prüfen (muss zum Zoo gehören)
-            if house_id is not None:
-                cur.execute("""
-                    SELECT id FROM zoo.houses
-                    WHERE id = %s AND zoo_id = %s
-                """, (house_id, zoo_id))
-                if not cur.fetchone():
-                    return jsonify({"error": "Invalid house_id"}), 400
+            # Verweise müssen zum Zoo gehören
+            invalid = foreign_reference(cur, zoo, {"enclosure_id": enclosure_id, "house_id": house_id})
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
 
             # enclosure_species anlegen
             cur.execute("""
@@ -286,6 +275,10 @@ def update_enclosure(zoo, es_id):
             if not cur.fetchone():
                 return jsonify({"error": "Not found"}), 404
 
+            invalid = foreign_reference(cur, zoo, data)
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
+
             # Felder updaten
             if data:
                 set_clauses = ", ".join(f"{k} = %s" for k in data)
@@ -312,16 +305,7 @@ def update_enclosure(zoo, es_id):
 
             # Fütterungszeiten
             if feeding_times is not None:
-                cur.execute("""
-                    DELETE FROM zoo.feeding_times
-                    WHERE enclosure_species_id = %s
-                """, (es_id,))
-                for t in feeding_times:
-                    cur.execute("""
-                        INSERT INTO zoo.feeding_times
-                            (enclosure_species_id, feeding_time)
-                        VALUES (%s, %s)
-                    """, (es_id, t))
+                replace_times(cur, es_id, feeding_times)
 
         pg.commit()
         with pg.cursor() as _cur:
@@ -353,21 +337,12 @@ def delete_enclosure(zoo, es_id):
         pg = get_pg_connection()
         with pg.cursor() as cur:
             cur.execute("""
-                DELETE FROM zoo.enclosure_species es
-                USING zoo.enclosures e, zoo.zoos z
-                WHERE es.id = %s
-                AND e.id = es.enclosure_id
-                AND z.id = e.zoo_id
-                AND z.slug = %s
+                DELETE FROM zoo.enclosure_species
+                WHERE id = %s
+                  AND zoo_id = (SELECT id FROM zoo.zoos WHERE slug = %s)
             """, (es_id, zoo))
             if cur.rowcount == 0:
-                # Auch ohne Enclosure löschen (nur house_id oder ohne Zuordnung)
-                cur.execute("""
-                    DELETE FROM zoo.enclosure_species
-                    WHERE id = %s
-                """, (es_id,))
-                if cur.rowcount == 0:
-                    return jsonify({"error": "Not found"}), 404
+                return jsonify({"error": "Not found"}), 404
         pg.commit()
         with pg.cursor() as _cur:
             _cur.execute("SELECT id FROM zoo.zoos WHERE slug = %s", (zoo,))

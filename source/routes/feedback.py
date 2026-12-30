@@ -154,11 +154,15 @@ def create_feedback(zoo):
         return jsonify({"error": f"Invalid feedback_type_id: {feedback_type_id}"}), 400
 
     required = REQUIRED_FIELDS.get(int(feedback_type_id), [])
-    missing  = [f for f in required if data.get(f) is None]
+    missing  = [f for f in required if data.get(f) is None
+                # Ältere App-Versionen nennen statt des Tiereintrags das Gehege.
+                and not (f == "enclosure_species_id" and data.get("enclosure_id") is not None)]
     if missing:
         return jsonify({"error": f"Missing required fields for type {ft['slug']}: {missing}"}), 400
 
     enclosure_species_id     = data.get("enclosure_species_id")
+    # Nur ausgewertet, wenn der Tiereintrag fehlt.
+    enclosure_id             = None if enclosure_species_id is not None else data.get("enclosure_id")
     value_time               = data.get("value_time")
     value_latitude           = data.get("value_latitude")
     value_longitude          = data.get("value_longitude")
@@ -192,16 +196,34 @@ def create_feedback(zoo):
                 if not cur.fetchone():
                     return jsonify({"error": "enclosure_species not found in this zoo"}), 400
 
+            if enclosure_id is not None:
+                if type(enclosure_id) is not int:
+                    return jsonify({"error": "enclosure_id must be a number"}), 400
+                cur.execute("SELECT id FROM zoo.enclosures WHERE id = %s AND zoo_id = %s",
+                            (enclosure_id, zoo_id))
+                if not cur.fetchone():
+                    return jsonify({"error": "enclosure not found in this zoo"}), 400
+                # Ist der Tiereintrag eindeutig, wird er ergänzt; sonst bleibt
+                # es beim Gehege, statt eine Art zu raten.
+                cur.execute("""
+                    SELECT id FROM zoo.enclosure_species
+                    WHERE enclosure_id = %s AND zoo_id = %s
+                      AND (%s::int IS NULL OR species_id = %s::int)
+                """, (enclosure_id, zoo_id, value_species_id, value_species_id))
+                entries = cur.fetchall()
+                if len(entries) == 1:
+                    enclosure_species_id = entries[0]["id"]
+
             cur.execute("""
                 INSERT INTO zoo.feedback (
                     zoo_id, feedback_type_id, contributor_id, status,
-                    enclosure_species_id,
+                    enclosure_id, enclosure_species_id,
                     value_time, value_latitude, value_longitude,
                     value_wikidata_id, value_species_id, value_date, value_count,
                     value_enrichment_text_id, value_report_reason_id, value_language
                 ) VALUES (
                     %s, %s, %s, %s,
-                    %s,
+                    %s, %s,
                     %s, %s, %s,
                     %s, %s, %s, %s,
                     %s, %s, %s
@@ -209,7 +231,7 @@ def create_feedback(zoo):
                 RETURNING id, status, created_at
             """, (
                 zoo_id, feedback_type_id, contributor_id, status,
-                enclosure_species_id,
+                enclosure_id, enclosure_species_id,
                 value_time, value_latitude, value_longitude,
                 value_wikidata_id, value_species_id, value_date, value_count,
                 value_enrichment_text_id, value_report_reason_id, value_language
@@ -267,6 +289,7 @@ def get_feedback(zoo):
                     MIN(f.created_at)                        AS first_reported,
                     MAX(f.created_at)                        AS last_reported,
                     f.enclosure_species_id,
+                    COALESCE(es.enclosure_id, f.enclosure_id) AS enclosure_id,
                     e.name                                   AS enclosure_name,
                     f.value_time,
                     f.value_latitude,
@@ -288,7 +311,7 @@ def get_feedback(zoo):
                 JOIN zoo.zoos z             ON z.id  = f.zoo_id
                 JOIN zoo.feedback_types ft  ON ft.id = f.feedback_type_id
                 LEFT JOIN zoo.enclosure_species es ON es.id = f.enclosure_species_id
-                LEFT JOIN zoo.enclosures e  ON e.id  = es.enclosure_id
+                LEFT JOIN zoo.enclosures e  ON e.id  = COALESCE(es.enclosure_id, f.enclosure_id)
                 LEFT JOIN zoo.species s     ON s.id  = f.value_species_id
                 LEFT JOIN zoo.feedback_report_reasons rr ON rr.id = f.value_report_reason_id
                 WHERE z.slug = %s
@@ -296,7 +319,7 @@ def get_feedback(zoo):
                   AND ft.requires_admin_review = TRUE
                 GROUP BY
                     ft.id, ft.slug, ft.label_de,
-                    f.enclosure_species_id, e.name,
+                    f.enclosure_species_id, COALESCE(es.enclosure_id, f.enclosure_id), e.name,
                     f.value_time, f.value_latitude, f.value_longitude,
                     f.value_wikidata_id, f.value_species_id,
                     s.german_name, s.latin_name,
@@ -318,7 +341,7 @@ def get_feedback(zoo):
                     WHERE z.slug = %s AND f.status = %s
                       AND ft.requires_admin_review = TRUE
                     GROUP BY
-                        ft.id, f.enclosure_species_id,
+                        ft.id, f.enclosure_species_id, f.enclosure_id,
                         f.value_time, f.value_latitude, f.value_longitude,
                         f.value_wikidata_id, f.value_species_id,
                         f.value_date, f.value_count,
@@ -370,6 +393,7 @@ def get_feedback_item(zoo, feedback_id):
                     ft.slug       AS feedback_type_slug,
                     ft.label_de   AS feedback_type_label,
                     f.enclosure_species_id,
+                    COALESCE(es.enclosure_id, f.enclosure_id) AS enclosure_id,
                     e.name        AS enclosure_name,
                     f.value_time, f.value_latitude, f.value_longitude,
                     f.value_wikidata_id, f.value_species_id,
@@ -384,7 +408,7 @@ def get_feedback_item(zoo, feedback_id):
                 JOIN zoo.zoos z             ON z.id  = f.zoo_id
                 JOIN zoo.feedback_types ft  ON ft.id = f.feedback_type_id
                 LEFT JOIN zoo.enclosure_species es ON es.id = f.enclosure_species_id
-                LEFT JOIN zoo.enclosures e  ON e.id  = es.enclosure_id
+                LEFT JOIN zoo.enclosures e  ON e.id  = COALESCE(es.enclosure_id, f.enclosure_id)
                 LEFT JOIN zoo.species s     ON s.id  = f.value_species_id
                 LEFT JOIN zoo.feedback_report_reasons rr ON rr.id = f.value_report_reason_id
                 WHERE z.slug = %s AND f.id = %s

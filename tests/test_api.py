@@ -214,9 +214,9 @@ def test_logout(base_url):
 ###############################################################################
 
 def test_species_search_requires_auth(base_url):
-    """GET /api/v1/species ohne Auth → 403"""
+    """GET /api/v1/species ohne Auth → 401"""
     resp = requests.get(f"{base_url}/api/v1/species?search=Löwe")
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 @pytest.mark.jwt
@@ -272,9 +272,9 @@ def test_species_create_missing_name(base_url, jwt_headers, test_zoo):
 
 
 def test_species_create_no_auth(base_url):
-    """POST /api/v1/species ohne Auth → 403"""
+    """POST /api/v1/species ohne Auth → 401"""
     resp = requests.post(f"{base_url}/api/v1/species", json={"german_name": "Testus"})
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 ###############################################################################
@@ -282,9 +282,9 @@ def test_species_create_no_auth(base_url):
 ###############################################################################
 
 def test_enclosures_requires_auth(base_url, test_zoo):
-    """GET /api/v1/zoos/<zoo>/enclosures ohne Auth → 403"""
+    """GET /api/v1/zoos/<zoo>/enclosures ohne Auth → 401"""
     resp = requests.get(f"{base_url}/api/v1/zoos/{test_zoo}/enclosures")
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 @pytest.mark.jwt
@@ -366,9 +366,9 @@ def test_domains_list(base_url, test_zoo, jwt_headers):
 
 @pytest.mark.media
 def test_media_list_requires_auth(base_url):
-    """GET /api/v1/media/species/1 ohne Auth → 403"""
+    """GET /api/v1/media/species/1 ohne Auth → 401"""
     resp = requests.get(f"{base_url}/api/v1/media/species/1")
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 @pytest.mark.media
@@ -490,9 +490,9 @@ def test_media_file_path_traversal(base_url, jwt_headers):
 
 @pytest.mark.media
 def test_media_file_no_auth(base_url, test_zoo):
-    """GET /api/v1/files/<path> ohne Auth → 403"""
+    """GET /api/v1/files/<path> ohne Auth → 401"""
     resp = requests.get(f"{base_url}/api/v1/files/{test_zoo}/species/test.jpg")
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 @pytest.mark.media
@@ -573,9 +573,9 @@ def test_media_upload_oversized(base_url, jwt_headers, test_zoo, created_species
 @pytest.mark.write
 @pytest.mark.slow
 def test_publish_requires_auth(base_url, test_zoo):
-    """POST /api/v1/zoos/<zoo>/publish ohne Auth → 403"""
+    """POST /api/v1/zoos/<zoo>/publish ohne Auth → 401"""
     resp = requests.post(f"{base_url}/api/v1/zoos/{test_zoo}/publish")
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 @pytest.mark.write

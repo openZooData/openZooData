@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 from db import get_pg_connection
 from extensions import limiter
 from helpers.coordinates import is_valid_slug, round_coordinates
+from helpers.ownership import foreign_reference
 from helpers.authz import require_zoo_access
 from helpers.audit import log_action
 
@@ -150,6 +151,10 @@ def create_house(zoo):
             if not zoo_row:
                 return jsonify({"error": "Zoo not found"}), 404
 
+            invalid = foreign_reference(cur, zoo, {"domain_id": domain_id})
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
+
             cur.execute("""
                 INSERT INTO zoo.houses (zoo_id, name, description, history, sponsor, notes, domain_id)
                 VALUES (%s, %s, %s, %s, %s, %s, %s)
@@ -203,24 +208,32 @@ def update_house(zoo, house_id):
     if not data and latitude is None and longitude is None:
         return jsonify({"error": "No fields to update"}), 400
 
-    set_clauses = ", ".join(f"{k} = %s" for k in data)
-    values      = list(data.values()) + [house_id, zoo]
-
     pg = None
     try:
         pg = get_pg_connection()
         with pg.cursor() as cur:
-            cur.execute(f"""
-                UPDATE zoo.houses SET {set_clauses}
+            cur.execute("""
+                SELECT 1 FROM zoo.houses
                 WHERE id = %s
                   AND zoo_id = (SELECT id FROM zoo.zoos WHERE slug = %s)
-                RETURNING id
-            """, values)
+            """, (house_id, zoo))
             if not cur.fetchone():
                 return jsonify({"error": "House not found"}), 404
 
+            invalid = foreign_reference(cur, zoo, data)
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
+
+            if data:
+                set_clauses = ", ".join(f"{k} = %s" for k in data)
+                values      = list(data.values()) + [house_id]
+                cur.execute(f"UPDATE zoo.houses SET {set_clauses} WHERE id = %s", values)
+
             if latitude is not None and longitude is not None:
-                lat, lon = round_coordinates(latitude, longitude)
+                try:
+                    lat, lon = round_coordinates(latitude, longitude)
+                except ValueError as e:
+                    return jsonify({"error": str(e)}), 400
                 cur.execute("""
                     INSERT INTO zoo.geo_points (entity_type, entity_id, latitude, longitude)
                     VALUES ('house', %s, %s, %s)

@@ -249,9 +249,9 @@ def test_feedback_post_text_helpful_duplicate(base_url, test_zoo,
 @pytest.mark.write
 @pytest.mark.feedback
 def test_feedback_queue_no_auth(base_url, test_zoo):
-    """GET /feedback ohne Auth → 403"""
+    """GET /feedback ohne Auth → 401"""
     resp = requests.get(f"{base_url}/api/v1/zoos/{test_zoo}/feedback")
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 @pytest.mark.write
@@ -265,7 +265,7 @@ def test_feedback_queue_app_token_blocked(base_url, test_zoo, app_token_headers)
         f"{base_url}/api/v1/zoos/{test_zoo}/feedback",
         headers=app_token_headers
     )
-    assert resp.status_code == 403, \
+    assert resp.status_code == 401, \
         "Admin-Endpoints dürfen nicht mit App-Token erreichbar sein"
 
 
@@ -361,12 +361,12 @@ def test_feedback_single_not_found(base_url, test_zoo, jwt_headers):
 @pytest.mark.feedback
 def test_feedback_single_app_token_blocked(base_url, test_zoo,
                                            app_token_headers, created_feedback_id):
-    """GET /feedback/<id> mit App-Token → 403"""
+    """GET /feedback/<id> mit App-Token → 401"""
     resp = requests.get(
         f"{base_url}/api/v1/zoos/{test_zoo}/feedback/{created_feedback_id}",
         headers=app_token_headers
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 ###############################################################################
@@ -430,12 +430,12 @@ def test_feedback_accept_status_updated(base_url, test_zoo,
 @pytest.mark.feedback
 def test_feedback_accept_app_token_blocked(base_url, test_zoo,
                                            app_token_headers, created_feedback_id):
-    """PUT /feedback/<id>/accept mit App-Token → 403"""
+    """PUT /feedback/<id>/accept mit App-Token → 401"""
     resp = requests.put(
         f"{base_url}/api/v1/zoos/{test_zoo}/feedback/{created_feedback_id}/accept",
         headers=app_token_headers, json={}
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 
 ###############################################################################

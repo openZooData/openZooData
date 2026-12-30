@@ -206,6 +206,17 @@ def get_zoo_details(zoo):
         if conn: conn.close()
 
 
+def _is_zoo_active(slug: str) -> bool | None:
+    conn = get_pg_connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT is_active FROM zoo.zoos WHERE slug = %s", (slug,))
+            row = cur.fetchone()
+            return row[0] if row else None
+    finally:
+        conn.close()
+
+
 @admin_zoos_bp.route("/api/v1/admin/zoos/<zoo>", methods=["PUT"])
 @limiter.limit("30 per minute")
 def update_zoo(zoo):
@@ -243,6 +254,12 @@ def update_zoo(zoo):
                       "map_overlay", "time_open", "time_close"}
     ALLOWED_SUPER  = ALLOWED_TENANT | {"is_active"}
     ALLOWED        = ALLOWED_SUPER if is_super else ALLOWED_TENANT
+
+    # ZooCreator sendet is_active immer mit. Abgewiesen wird nur eine Änderung.
+    if not is_super and "is_active" in data and data["is_active"] == _is_zoo_active(zoo):
+        del data["is_active"]
+        if not data:
+            return jsonify({"message": "Zoo updated"}), 200
 
     if not is_super and "is_active" in data:
         return jsonify({"error": "Only super_admin may change is_active"}), 403

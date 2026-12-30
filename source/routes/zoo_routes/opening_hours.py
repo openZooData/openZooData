@@ -27,11 +27,8 @@ House-Öffnungszeiten:
   PUT    /api/v1/zoos/<zoo>/houses/<house_id>/opening_hours/<id>       → bearbeiten
   DELETE /api/v1/zoos/<zoo>/houses/<house_id>/opening_hours/<id>       → löschen
 
-day_of_week-Werte: 'monday', 'tuesday', 'wednesday', 'thursday', 'friday',
-  'saturday', 'sunday' — oder null für täglich gültig.
-open_time / close_time: "HH:MM" (Sekunden werden beim Lesen ergänzt).
-valid_from / valid_until: "YYYY-MM-DD" oder null (= immer gültig).
-"""
+day_of_week-Werte: 0 (Montag) bis 6 (Sonntag) oder englischer Name,
+null = täglich. Antworten enthalten Name (day_of_week) und Nummer (day_of_week_id)."""
 
 import logging
 import psycopg2.extras
@@ -39,15 +36,11 @@ from flask import Blueprint, jsonify, request
 from db import get_pg_connection
 from extensions import limiter
 from helpers.authz import require_zoo_access
+from helpers import weekdays
 from helpers.audit import log_action
 from helpers.coordinates import is_valid_slug
 
 opening_hours_bp = Blueprint("opening_hours", __name__)
-
-VALID_DAYS = {
-    "monday", "tuesday", "wednesday", "thursday",
-    "friday", "saturday", "sunday"
-}
 
 ALLOWED_FIELDS = {"day_of_week", "open_time", "close_time",
                   "valid_from", "valid_until", "label"}
@@ -64,10 +57,12 @@ def _validate_oh_body(data, require_day=True):
         return None, f"Unknown fields: {', '.join(sorted(unknown))}"
     if not data:
         return None, "No fields to update"
-    day = data.get("day_of_week")
-    if day is not None and day not in VALID_DAYS:
-        return None, (f"Invalid day_of_week '{day}'. "
-                      f"Allowed: {', '.join(sorted(VALID_DAYS))} or null")
+    if "day_of_week" in data:
+        try:
+            data["day_of_week"] = weekdays.parse(data["day_of_week"])
+        except ValueError:
+            return None, (f"Invalid day_of_week '{data['day_of_week']}'. "
+                          f"Allowed: 0-6, {', '.join(weekdays.NAMES)} or null")
     if require_day and "day_of_week" not in data:
         return None, "day_of_week required"
     return data, None
@@ -98,7 +93,7 @@ def _get_house_or_404(cur, zoo, house_id):
 
 
 def _row(r):
-    return {
+    return weekdays.with_names({
         "id":          r["id"],
         "day_of_week": r["day_of_week"],
         "open_time":   r["open_time"],
@@ -106,7 +101,7 @@ def _row(r):
         "valid_from":  str(r["valid_from"]) if r["valid_from"] else None,
         "valid_until": str(r["valid_until"]) if r["valid_until"] else None,
         "label":       r["label"],
-    }
+    })
 
 
 # ─────────────────────────────────────────────────────────────────────────────

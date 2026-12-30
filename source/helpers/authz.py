@@ -11,6 +11,11 @@ import psycopg2.extras
 # anschließend als Integer in der Auth-DB geprüft.
 
 VALID_ACTIONS = {"read", "write", "publish", "admin"}
+ZOO_ROLE_ACTIONS = {
+    "zoo_admin": ("read", "write", "publish"),
+    "editor":    ("read", "write"),
+    "viewer":    ("read",),
+}
 
 
 def _get_zoo_by_slug(zoo_slug: str) -> dict | None:
@@ -93,22 +98,12 @@ def can_access_zoo(user_id: int, zoo_slug: str, action: str) -> bool:
                     return True
 
             # 6. Zoo-Rolle
+            # Mehrere Rollen am selben Zoo: es gilt ihre Vereinigung.
             cur.execute("""
                 SELECT role FROM auth.user_zoo_roles
                 WHERE user_id = %s AND zoo_id = %s AND is_active = TRUE
             """, (user_id, zoo_id))
-            row = cur.fetchone()
-            if not row:
-                return False
-
-            role = row["role"]
-            if role == "zoo_admin":
-                return action in ("read", "write", "publish")
-            if role == "editor":
-                return action in ("read", "write")
-            if role == "viewer":
-                return action == "read"
-            return False
+            return any(action in ZOO_ROLE_ACTIONS.get(row["role"], ()) for row in cur.fetchall())
 
     except Exception:
         logging.exception("can_access_zoo: DB-Fehler — fail-closed")
@@ -134,7 +129,8 @@ def require_zoo_access(zoo_slug: str, action: str):
     from flask import jsonify
     user_id = get_user_id_from_token()
     if not user_id:
-        return None, (jsonify({"error": "Unauthorized"}), 403)
+        # 401: nicht (mehr) angemeldet. 403 bleibt für fehlende Rechte.
+        return None, (jsonify({"error": "Unauthorized"}), 401)
     if not can_access_zoo(user_id, zoo_slug, action):
         return None, (jsonify({"error": "Unauthorized"}), 403)
     return user_id, None
@@ -145,7 +141,8 @@ def require_super_admin():
     from db import get_auth_connection
     user_id = get_user_id_from_token()
     if not user_id:
-        return None, (jsonify({"error": "Unauthorized"}), 403)
+        # 401: nicht (mehr) angemeldet. 403 bleibt für fehlende Rechte.
+        return None, (jsonify({"error": "Unauthorized"}), 401)
     conn = None
     try:
         conn = get_auth_connection()
@@ -182,7 +179,8 @@ def require_authenticated():
     from flask import jsonify
     user_id = get_user_id_from_token()
     if not user_id:
-        return None, (jsonify({"error": "Unauthorized"}), 403)
+        # 401: nicht (mehr) angemeldet. 403 bleibt für fehlende Rechte.
+        return None, (jsonify({"error": "Unauthorized"}), 401)
     return user_id, None
 
 
@@ -198,7 +196,8 @@ def require_any_write_access():
     from db import get_auth_connection
     user_id = get_user_id_from_token()
     if not user_id:
-        return None, (jsonify({"error": "Unauthorized"}), 403)
+        # 401: nicht (mehr) angemeldet. 403 bleibt für fehlende Rechte.
+        return None, (jsonify({"error": "Unauthorized"}), 401)
 
     conn = None
     try:

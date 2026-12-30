@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-test_connections.py
+check_connections.py
 -------------------
 Testet die getrennten PostgreSQL-Datenbanken aus .env.
 
 Aufruf:
-    python3 source/tools/test_connections.py
+    python3 source/tools/check_connections.py
 """
 
 import os
@@ -66,7 +66,7 @@ def test_pg_auth() -> None:
     cur.execute("SELECT current_database()")
     print(f"  Datenbank: {cur.fetchone()[0]}")
 
-    for table in ("users", "user_roles", "refresh_tokens", "app_tokens"):
+    for table in ("users", "user_global_roles", "refresh_tokens", "app_tokens"):
         cur.execute(f"SELECT COUNT(*) FROM {table}")
         print(f"  {table}: {cur.fetchone()[0]} Einträge")
 

@@ -54,10 +54,10 @@ def test_location_types_entry_structure(base_url, jwt_headers):
 
 @pytest.mark.jwt
 def test_location_types_app_token_rejected(base_url, app_token_headers):
-    """GET /api/v1/location-types mit App-Token → 403."""
+    """GET /api/v1/location-types mit App-Token → 401."""
     resp = requests.get(f"{base_url}/api/v1/location-types",
                         headers=app_token_headers)
-    assert resp.status_code == 403, \
+    assert resp.status_code == 401, \
         f"App-Token darf keine Location-Types abrufen, got {resp.status_code}"
 
 

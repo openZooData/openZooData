@@ -494,7 +494,7 @@ def test_user_with_inactive_tenant_cannot_access_zoo(rbac_setup):
     resp = requests.get(
         f"{BASE_URL}/api/v1/zoos/rbac_zoo_a/enclosures",
         headers=_auth(rbac_setup["token_inactive_tenant"]))
-    assert resp.status_code == 403, \
+    assert resp.status_code == 401, \
         f"User mit inaktivem Tenant sollte keinen Zugriff haben, " \
         f"got {resp.status_code}"
 
@@ -524,7 +524,7 @@ def test_deactivated_user_cannot_use_old_token(rbac_setup, admin_token):
         resp = requests.get(
             f"{BASE_URL}/api/v1/zoos/rbac_zoo_a/enclosures",
             headers=_auth(rbac_setup["token_viewer"]))
-        assert resp.status_code == 403, \
+        assert resp.status_code == 401, \
             f"Deaktivierter User sollte keinen Zugriff haben, " \
             f"got {resp.status_code}"
     finally:
@@ -560,8 +560,8 @@ def test_deactivated_super_admin_cannot_use_old_token(admin_token):
 
     resp = requests.get(f"{BASE_URL}/api/v1/admin/zoos",
                         headers=_auth(fake_super_token))
-    assert resp.status_code == 403, \
-        f"Deaktivierter super_admin sollte 403 bekommen, got {resp.status_code}"
+    assert resp.status_code == 401, \
+        f"Deaktivierter super_admin sollte 401 bekommen, got {resp.status_code}"
 
 
 ###############################################################################

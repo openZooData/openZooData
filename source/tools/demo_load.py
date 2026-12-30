@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import demo_export  # noqa: E402  (lädt auch die .env)
 
+from helpers import weekdays  # noqa: E402
 from db import get_pg_connection  # noqa: E402
 from storage import STORAGE_DIR  # noqa: E402
 
@@ -36,6 +37,9 @@ def insert(cur, tables: dict) -> None:
             if later:
                 deferred.append((table, row["id"], later))
             row = {**row, **{c: None for c in later}}
+            # Ältere Pakete enthalten Wochentage als Namen.
+            if table.endswith("opening_hours") and isinstance(row.get("day_of_week"), str):
+                row["day_of_week"] = weekdays.parse(row["day_of_week"])
             cur.execute(f"INSERT INTO zoo.{table} SELECT * FROM jsonb_populate_record(NULL::zoo.{table}, %s)",
                         (json.dumps(row),))
     for table, row_id, values in deferred:

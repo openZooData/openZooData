@@ -54,6 +54,8 @@ def _can_manage_zoo(actor_id: int, zoo_id: int) -> bool:
                 FROM auth.tenant_zoos tz
                 JOIN auth.user_tenant_roles utr
                   ON utr.tenant_id = tz.tenant_id
+                JOIN auth.users u
+                  ON u.id = utr.user_id AND u.tenant_id = utr.tenant_id
                 WHERE tz.zoo_id = %s
                   AND utr.user_id = %s
                   AND utr.role = 'tenant_admin'
@@ -91,9 +93,10 @@ def _can_manage_tenant(actor_id: int, tenant_id: int) -> bool:
             if cur.fetchone():
                 return True
             cur.execute("""
-                SELECT 1 FROM auth.user_tenant_roles
-                WHERE user_id = %s AND tenant_id = %s
-                  AND role = 'tenant_admin' AND is_active = TRUE
+                SELECT 1 FROM auth.user_tenant_roles utr
+                JOIN auth.users u ON u.id = utr.user_id AND u.tenant_id = utr.tenant_id
+                WHERE utr.user_id = %s AND utr.tenant_id = %s
+                  AND utr.role = 'tenant_admin' AND utr.is_active = TRUE
             """, (actor_id, tenant_id))
             return cur.fetchone() is not None
     except Exception:
