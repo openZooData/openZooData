@@ -7,6 +7,7 @@ from flask import Blueprint, jsonify, request, send_file
 
 from helpers.authz import require_zoo_access
 from helpers.audit import log_action
+from routes.admin_routes.helpers import _can_manage_zoo
 from db import get_pg_connection
 from extensions import limiter
 from storage import storage, STORAGE_DIR
@@ -180,7 +181,14 @@ def upload_media(entity_type, entity_id):
             # enclosure_species: hat keine zoo_id → Zoo via enclosures JOIN prüfen.
             # Alle anderen: haben zoo_id direkt.
             table = ENTITY_TABLE_MAP[entity_type]
-            if entity_type == "species":
+            if entity_type == "zoo":
+                # Zoo-Bilder gehören zu den Stammdaten; zoos hat keine zoo_id.
+                if entity_id != zoo_id:
+                    return jsonify({"error": "zoo not found or not in this zoo"}), 404
+                if not _can_manage_zoo(user_id, zoo_id):
+                    return jsonify({"error": "Unauthorized"}), 403
+                cur.execute("SELECT id FROM zoo.zoos WHERE id = %s", (entity_id,))
+            elif entity_type == "species":
                 cur.execute(f"SELECT id FROM {table} WHERE id = %s", (entity_id,))
             elif entity_type == "enclosure_species":
                 cur.execute("""
@@ -217,6 +225,22 @@ def upload_media(entity_type, entity_id):
             ))
             new_id = cur.fetchone()["id"]
 
+            # Geländeplan: dem Zoo zuordnen und den bisherigen entfernen.
+            replaced = None
+            if entity_type == "zoo" and label == "map_overlay":
+                cur.execute("""
+                    SELECT m.id, m.storage_path || m.filename AS path
+                    FROM zoo.zoos z
+                    JOIN zoo.media m ON m.id = z.map_overlay_1_id
+                    WHERE z.id = %s
+                    FOR UPDATE OF z
+                """, (zoo_id,))
+                replaced = cur.fetchone()
+                cur.execute("UPDATE zoo.zoos SET map_overlay_1_id = %s WHERE id = %s",
+                            (new_id, zoo_id))
+                if replaced:
+                    cur.execute("DELETE FROM zoo.media WHERE id = %s", (replaced["id"],))
+
             # Auto-Link: media_id direkt auf der Entity-Tabelle setzen,
             # damit kein separater PUT nötig ist.
             # species + enclosure_species: bereits weiter oben erledigt.
@@ -243,6 +267,12 @@ def upload_media(entity_type, entity_id):
         # Einzige Quelle der Wahrheit: writer.py (Manifest-Hash beim Export).
 
         conn.commit()
+        # Erst nach dem Commit, damit bei einem Fehler der alte Plan bleibt.
+        if replaced:
+            try:
+                storage.delete(replaced["path"])
+            except Exception:
+                logging.exception("Alter Geländeplan nicht gelöscht")
         log_action("media_uploaded", actor_user_id=user_id,
                    zoo_id=zoo_id, target_type=entity_type, target_id=entity_id,
                    details={"media_id": new_id, "filename": safe_filename,
@@ -286,7 +316,7 @@ def delete_media(media_id):
         conn = get_pg_connection()
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute("""
-                SELECT m.storage_path, m.filename, m.zoo_id, z.slug AS zoo_slug
+                SELECT m.storage_path, m.filename, m.zoo_id, m.entity_type, z.slug AS zoo_slug
                 FROM zoo.media m
                 LEFT JOIN zoo.zoos z ON z.id = m.zoo_id
                 WHERE m.id = %s
@@ -296,6 +326,8 @@ def delete_media(media_id):
             if not row:
                 return jsonify({"error": "Not found"}), 404
             if row["zoo_slug"] != zoo:
+                return jsonify({"error": "Unauthorized"}), 403
+            if row["entity_type"] == "zoo" and not _can_manage_zoo(user_id, row["zoo_id"]):
                 return jsonify({"error": "Unauthorized"}), 403
 
             storage.delete(row["storage_path"] + row["filename"])

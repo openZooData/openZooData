@@ -1,6 +1,7 @@
 """Veröffentlichte Datei (ZG-0046, ZG-0047), Editor-Felder (ZG-0044) sowie
 bisher ungetestete Endpunkte für Gehege und Öffnungszeiten (ZG-0055)."""
 
+import base64
 import gzip
 import sqlite3
 import uuid
@@ -127,3 +128,34 @@ def test_opening_hours_lifecycle(api, target):
     finally:
         api("DELETE", f"{path}/{created}", 200)
     assert api("GET", f"{path}/{created}").status_code == 404
+
+
+def test_zoo_map_overlay_upload_replace_delete(base_url, jwt_headers, test_zoo):
+    auth = {"Authorization": jwt_headers["Authorization"]}
+    detail = f"{base_url}/api/v1/admin/zoos/{test_zoo}"
+
+    def stored():
+        return requests.get(detail, headers=jwt_headers).json()
+
+    def upload(entity_id):
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+        return requests.post(f"{base_url}/api/v1/media/zoo/{entity_id}", headers=auth,
+                             data={"zoo": test_zoo, "label": "map_overlay"},
+                             files={"file": ("plan.png", png, "image/png")})
+
+    zoo_id = stored()["id"]
+    assert upload(zoo_id + 999999).status_code == 404
+    first = upload(zoo_id)
+    assert first.status_code == 201, first.text
+    first_path = stored()["map_overlay_1_path"]
+    assert requests.get(f"{base_url}/api/v1/files/{first_path}", headers=auth).status_code == 200
+
+    second = upload(zoo_id)
+    assert second.status_code == 201, second.text
+    assert stored()["map_overlay_1_id"] == second.json()["id"]
+    assert requests.get(f"{base_url}/api/v1/files/{first_path}", headers=auth).status_code == 404
+
+    response = requests.delete(f"{base_url}/api/v1/media/{second.json()['id']}",
+                               headers=auth, params={"zoo": test_zoo})
+    assert response.status_code == 200, response.text
+    assert stored()["map_overlay_1_path"] is None
