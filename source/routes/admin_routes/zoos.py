@@ -178,6 +178,7 @@ def get_zoo_details(zoo):
                        z.map_overlay, z.icon_url, z.time_open::TEXT, z.time_close::TEXT,
                        z.data_version, z.is_active, z.archived_at, z.qr_code_enable,
                        im.storage_path || im.filename AS icon_media_path,
+                       z.map_overlay_1_id,
                        mo1.storage_path || mo1.filename AS map_overlay_1_path,
                        mo2.storage_path || mo2.filename AS map_overlay_2_path,
                        mo3.storage_path || mo3.filename AS map_overlay_3_path,
