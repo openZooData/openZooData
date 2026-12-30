@@ -17,6 +17,7 @@ from db import get_pg_connection
 from extensions import limiter
 from helpers.authz import require_zoo_access
 from helpers.coordinates import is_valid_slug, round_coordinates
+from helpers.ownership import foreign_reference
 
 enclosure_bp = Blueprint("enclosure", __name__)
 
@@ -106,11 +107,20 @@ def get_enclosure(zoo, enclosure_id):
                 SELECT
                     es.id, es.species_id, es.note,
                     es.count_adult, es.count_juvenile,
+                    es.enclosure_id, es.house_id, h.name AS house_name,
+                    es.domain_id, d.name AS domain_name,
                     s.german_name, s.latin_name, s.wikidata_id,
                     s.iucn_status_id,
                     gp.latitude, gp.longitude,
-                    ms.storage_path || ms.filename AS species_icon_path
+                    ms.storage_path || ms.filename AS species_icon_path,
+                    (
+                        SELECT ARRAY_AGG(ft.feeding_time::TEXT ORDER BY ft.feeding_time)
+                        FROM zoo.feeding_times ft
+                        WHERE ft.enclosure_species_id = es.id
+                    ) AS feeding_times
                 FROM zoo.enclosure_species es
+                LEFT JOIN zoo.houses h ON h.id = es.house_id
+                LEFT JOIN zoo.domains d ON d.id = es.domain_id
                 JOIN zoo.species s ON s.id = es.species_id
                 LEFT JOIN zoo.geo_points gp
                        ON gp.entity_type = 'enclosure_species' AND gp.entity_id = es.id
@@ -160,6 +170,10 @@ def create_enclosure(zoo):
             zoo_row = cur.fetchone()
             if not zoo_row:
                 return jsonify({"error": "Zoo not found"}), 404
+
+            invalid = foreign_reference(cur, zoo, {"domain_id": domain_id})
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
 
             cur.execute("""
                 INSERT INTO zoo.enclosures (zoo_id, name, domain_id, sort_order)
@@ -217,17 +231,24 @@ def update_enclosure(zoo, enclosure_id):
     try:
         pg = get_pg_connection()
         with pg.cursor() as cur:
+            # Immer zuerst: geo_points kennt keinen Zoo, die Zugehörigkeit
+            # muss deshalb auch bei reiner Positionsänderung feststehen.
+            cur.execute("""
+                SELECT 1 FROM zoo.enclosures
+                WHERE id = %s
+                AND zoo_id = (SELECT id FROM zoo.zoos WHERE slug = %s)
+            """, (enclosure_id, zoo))
+            if not cur.fetchone():
+                return jsonify({"error": "Enclosure not found"}), 404
+
+            invalid = foreign_reference(cur, zoo, data)
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
+
             if data:
                 set_clauses = ", ".join(f"{k} = %s" for k in data)
-                values = list(data.values()) + [enclosure_id, zoo]
-                cur.execute(f"""
-                    UPDATE zoo.enclosures SET {set_clauses}
-                    WHERE id = %s
-                    AND zoo_id = (SELECT id FROM zoo.zoos WHERE slug = %s)
-                    RETURNING id
-                """, values)
-                if not cur.fetchone():
-                    return jsonify({"error": "Enclosure not found"}), 404
+                values = list(data.values()) + [enclosure_id]
+                cur.execute(f"UPDATE zoo.enclosures SET {set_clauses} WHERE id = %s", values)
 
             if latitude is not None and longitude is not None:
                 try:

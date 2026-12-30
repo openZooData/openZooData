@@ -24,6 +24,7 @@ except RuntimeError:
     pass  # Variablen evtl. schon vom Eltern-Prozess vererbt
 
 
+from helpers.taxonomy_sync import _resolve_rank
 import argparse
 import requests
 import psycopg2
@@ -40,17 +41,6 @@ PG_CONFIG = {
     "port":     int(os.environ.get("PG_PORT", os.environ.get("DB_PORT", "5432"))),
     "options":  "-c search_path=zoo,public",
 }
-
-RANK_QID_MAP = {
-    "Q36642": "kingdom", "Q38348": "phylum", "Q3965313": "phylum",
-    "Q35409": "class", "Q10861375": "class",
-    "Q36602": "order", "Q2136103": "order",
-    "Q37581": "family", "Q5868144": "family", "Q164280": "family", "Q227936": "family",
-    "Q34740": "genus", "Q3731207": "genus",
-}
-
-def resolve_rank(rank_qid):
-    return RANK_QID_MAP.get(rank_qid, "family")
 
 def batch_wikidata(qids):
     url = "https://www.wikidata.org/w/api.php"
@@ -83,7 +73,7 @@ def batch_wikidata(qids):
         p105 = claims.get("P105", [])
         if p105:
             rank_qid = p105[0].get("mainsnak", {}).get("datavalue", {}).get("value", {}).get("id", "")
-            rank = resolve_rank(rank_qid)
+            rank = _resolve_rank(rank_qid)
         results[qid] = {"name": latin_name, "rank": rank}
     return results
 

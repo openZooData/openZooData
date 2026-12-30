@@ -122,7 +122,7 @@ def get_tenant_details(tenant_id):
     """Tenant-Details. super_admin oder tenant_admin dieses Tenants."""
     actor_id = get_user_id_from_token()
     if not actor_id:
-        return jsonify({"error": "Unauthorized"}), 403
+        return jsonify({"error": "Unauthorized"}), 401
     if not _can_manage_tenant(actor_id, tenant_id):
         return jsonify({"error": "Unauthorized"}), 403
 

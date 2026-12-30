@@ -29,7 +29,7 @@ def test_translation_check_only_with_key(scheduler, monkeypatch, key, expected):
 def test_daily_jobs_and_schedule(scheduler):
     module, started = scheduler
     module.daily()
-    assert started == ["feedback_aggregate.py", "backup.py"]
+    assert started == ["feedback_aggregate.py", "audit_anonymize_ips.py", "backup.py"]
     noon = datetime(2026, 1, 1, 12, 0)
     assert module.next_daily(noon, "03:00") == datetime(2026, 1, 2, 3, 0)
     assert module.next_daily(noon, "13:30") == datetime(2026, 1, 1, 13, 30)

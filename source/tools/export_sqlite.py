@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from export import PG_CONFIG, OUTPUT_DIR, get_zoo_ids, export_zoo
 from export.cli import parse_args
+from export.writer import _increment_data_version
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
@@ -60,6 +61,9 @@ def main():
         print(f"\n--- {slug} ---")
         try:
             export_zoo(pg, zoo_id, slug, OUTPUT_DIR)
+            # Sonst laden die Apps den neuen Stand nicht.
+            if not args.no_version:
+                _increment_data_version(pg, slug)
         except Exception as e:
             errors.append((slug, str(e)))
 

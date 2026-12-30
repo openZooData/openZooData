@@ -4,6 +4,8 @@ from flask import Blueprint, jsonify, request
 from db import get_pg_connection
 from extensions import limiter
 from helpers.coordinates import is_valid_slug, round_coordinates
+from helpers import weekdays
+from helpers.ownership import foreign_reference
 from helpers.authz import require_zoo_access
 from helpers.audit import log_action
 
@@ -92,7 +94,7 @@ def get_location(zoo, location_id):
                 WHERE location_id = %s
                 ORDER BY day_of_week
             """, (location_id,))
-            loc["opening_hours"] = [dict(r) for r in cur.fetchall()]
+            loc["opening_hours"] = [weekdays.with_names(r) for r in cur.fetchall()]
 
         return jsonify(loc), 200
     except Exception:
@@ -133,6 +135,10 @@ def create_location(zoo):
             zoo_row = cur.fetchone()
             if not zoo_row:
                 return jsonify({"error": "Zoo not found"}), 404
+
+            invalid = foreign_reference(cur, zoo, {"domain_id": data.get("domain_id") or None})
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
 
             cur.execute("""
                 INSERT INTO zoo.locations
@@ -224,24 +230,32 @@ def update_location(zoo, location_id):
     latitude  = data.pop("latitude", None)
     longitude = data.pop("longitude", None)
 
-    set_clauses = ", ".join(f"{k} = %s" for k in data)
-    values = list(data.values()) + [location_id, zoo]
-
     pg = None
     try:
         pg = get_pg_connection()
         with pg.cursor() as cur:
-            cur.execute(f"""
-                UPDATE zoo.locations SET {set_clauses}
+            cur.execute("""
+                SELECT 1 FROM zoo.locations
                 WHERE id = %s
                   AND zoo_id = (SELECT id FROM zoo.zoos WHERE slug = %s)
-                RETURNING id
-            """, values)
+            """, (location_id, zoo))
             if not cur.fetchone():
                 return jsonify({"error": "Location not found"}), 404
 
+            invalid = foreign_reference(cur, zoo, data)
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
+
+            if data:
+                set_clauses = ", ".join(f"{k} = %s" for k in data)
+                values      = list(data.values()) + [location_id]
+                cur.execute(f"UPDATE zoo.locations SET {set_clauses} WHERE id = %s", values)
+
             if latitude is not None and longitude is not None:
-                lat, lon = round_coordinates(latitude, longitude)
+                try:
+                    lat, lon = round_coordinates(latitude, longitude)
+                except ValueError as e:
+                    return jsonify({"error": str(e)}), 400
                 cur.execute("""
                     INSERT INTO zoo.geo_points (entity_type, entity_id, latitude, longitude)
                     VALUES ('location', %s, %s, %s)

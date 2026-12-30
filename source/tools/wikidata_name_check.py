@@ -53,7 +53,7 @@ DB_CONFIG = {
     "user":     os.environ.get("PG_USER"),
     "password": os.environ.get("PG_PASSWORD"),
     "dbname":   os.environ.get("PG_NAME"),
-    "port":     int(os.environ.get("DB_PORT", "5432")),
+    "port":     int(os.environ.get("PG_PORT") or os.environ.get("DB_PORT", "5432")),
     "options":  "-c search_path=zoo,public",
 }
 
@@ -95,7 +95,7 @@ def get_wikidata_label_de(wikidata_id: str) -> Optional[str]:
             WIKIDATA_API,
             params=params,
             timeout=10,
-            headers={"User-Agent": "ZooGuide/1.0 (thorsten@iborg.de)"}
+            headers={"User-Agent": "ZooGuide/1.0 (https://github.com/openZooData/openZooData)"}
         )
         r.raise_for_status()
         data = r.json()

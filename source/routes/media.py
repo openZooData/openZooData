@@ -14,7 +14,9 @@ from storage import storage, STORAGE_DIR
 media_bp = Blueprint("media", __name__)
 
 # Fix 3: SVG entfernt — kann <script> enthalten (Stored XSS)
-ALLOWED_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
+# Erlaubte Bildformate und die Endung, unter der sie gespeichert werden.
+MIME_EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+ALLOWED_MIME_TYPES = set(MIME_EXTENSIONS)
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 # entity_type Whitelist — verhindert beliebige Strings im URL-Parameter.
@@ -152,7 +154,8 @@ def upload_media(entity_type, entity_id):
     if mime_type not in ALLOWED_MIME_TYPES:
         return jsonify({"error": "Invalid file type"}), 400
 
-    ext           = os.path.splitext(file.filename)[1].lower()
+    # Aus dem geprüften Inhalt, nicht aus dem Dateinamen des Clients.
+    ext           = MIME_EXTENSIONS[mime_type]
     safe_filename = f"{uuid.uuid4().hex}{ext}"
     label         = request.form.get("label")
     sort_order    = int(request.form.get("sort_order", 0) or 0)

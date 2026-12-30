@@ -94,7 +94,7 @@ def main(pytest_args: list[str]) -> int:
             "BASE_URL": url, "TEST_EMAIL": ADMIN, "TEST_PASSWORD": settings["ADMIN_PASSWORD"],
             "TEST_APP_TOKEN": app.json()["app_token"], "TEST_ZOO": "testzoo", "TEST_FEED_ZOO": "testzoo",
             "HEALTH_CHECK_KEY": settings["HEALTH_CHECK_KEY"], "JWT_SECRET": settings["JWT_SECRET"],
-            "TEST_SPECIES_ID": "1", "TEST_ENCLOSURE_SPECIES_ID": "1", "TEST_ENRICHMENT_TEXT_ID": "1",
+            "TEST_FOREIGN_ZOO": "nachbarzoo", "TEST_SPECIES_ID": "1", "TEST_ENCLOSURE_SPECIES_ID": "1", "TEST_ENRICHMENT_TEXT_ID": "1",
         }
         report = work / "report.xml"
         print("Starte API-Tests (wegen der Rate-Limits mehrere Minuten) ...", flush=True)

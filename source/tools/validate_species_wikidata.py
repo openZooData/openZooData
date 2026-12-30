@@ -44,7 +44,7 @@ DB_CONFIG = {
     "user":     os.environ.get("PG_USER"),
     "password": os.environ.get("PG_PASSWORD"),
     "dbname":   os.environ.get("PG_NAME"),
-    "port":     int(os.environ.get("DB_PORT", "5432")),
+    "port":     int(os.environ.get("PG_PORT") or os.environ.get("DB_PORT", "5432")),
     "options":  "-c search_path=zoo,public",
 }
 
@@ -78,7 +78,7 @@ def get_wikidata_data(wikidata_id: str) -> Tuple[Optional[str], Optional[str]]:
     try:
         r = requests.get(
             WIKIDATA_API, params=params, timeout=10,
-            headers={"User-Agent": "ZooGuide/1.0 (thorsten@iborg.de)"}
+            headers={"User-Agent": "ZooGuide/1.0 (https://github.com/openZooData/openZooData)"}
         )
         r.raise_for_status()
         entity  = r.json().get("entities", {}).get(wikidata_id, {})
@@ -99,7 +99,7 @@ def get_wikidata_data(wikidata_id: str) -> Tuple[Optional[str], Optional[str]]:
             WIKIDATA_SPARQL,
             params={"query": sparql, "format": "json"},
             timeout=10,
-            headers={"User-Agent": "ZooGuide/1.0 (thorsten@iborg.de)"}
+            headers={"User-Agent": "ZooGuide/1.0 (https://github.com/openZooData/openZooData)"}
         )
         r.raise_for_status()
         results = r.json().get("results", {}).get("bindings", [])

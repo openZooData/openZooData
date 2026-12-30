@@ -22,6 +22,8 @@ import psycopg2.extras
 from flask import Blueprint, jsonify, request
 from helpers.authz import require_zoo_access
 from helpers.coordinates import is_valid_slug, round_coordinates
+from helpers.ownership import foreign_reference
+from helpers.feeding import replace_times
 from db import get_pg_connection
 from extensions import limiter
 from storage import storage
@@ -272,23 +274,10 @@ def create_enclosure(zoo):
             if not cur.fetchone():
                 return jsonify({"error": "Invalid species_id"}), 400
 
-            # Enclosure prüfen (muss zum Zoo gehören)
-            if enclosure_id is not None:
-                cur.execute("""
-                    SELECT id FROM zoo.enclosures
-                    WHERE id = %s AND zoo_id = %s
-                """, (enclosure_id, zoo_id))
-                if not cur.fetchone():
-                    return jsonify({"error": "Invalid enclosure_id"}), 400
-
-            # House prüfen (muss zum Zoo gehören)
-            if house_id is not None:
-                cur.execute("""
-                    SELECT id FROM zoo.houses
-                    WHERE id = %s AND zoo_id = %s
-                """, (house_id, zoo_id))
-                if not cur.fetchone():
-                    return jsonify({"error": "Invalid house_id"}), 400
+            # Verweise müssen zum Zoo gehören
+            invalid = foreign_reference(cur, zoo, {"enclosure_id": enclosure_id, "house_id": house_id, "domain_id": domain_id})
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
 
             # enclosure_species anlegen
             cur.execute("""
@@ -398,6 +387,10 @@ def update_enclosure(zoo, es_id):
                 return jsonify({"error": "Not found"}), 404
             es_species_id, es_zoo_id = es_row[1], es_row[2]
 
+            invalid = foreign_reference(cur, zoo, data)
+            if invalid:
+                return jsonify({"error": f"Invalid {invalid}"}), 400
+
             # Felder updaten
             if data:
                 set_clauses = ", ".join(f"{k} = %s" for k in data)
@@ -424,16 +417,7 @@ def update_enclosure(zoo, es_id):
 
             # Fütterungszeiten
             if feeding_times is not None:
-                cur.execute("""
-                    DELETE FROM zoo.feeding_times
-                    WHERE enclosure_species_id = %s
-                """, (es_id,))
-                for t in feeding_times:
-                    cur.execute("""
-                        INSERT INTO zoo.feeding_times
-                            (enclosure_species_id, feeding_time)
-                        VALUES (%s, %s)
-                    """, (es_id, t))
+                replace_times(cur, es_id, feeding_times)
 
             # Geburten (species_id/zoo_id kommen aus dem Parent-Kontext,
             # der Client schickt sie nicht mit)

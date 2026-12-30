@@ -17,11 +17,16 @@ WIKIDATA_API = "https://www.wikidata.org/w/api.php"
 BATCH_SIZE   = 50
 
 RANK_QID_MAP = {
-    "Q36642":   "kingdom", "Q38348":   "phylum",  "Q3965313": "phylum",
-    "Q35409":   "class",   "Q10861375":"class",
-    "Q36602":   "order",   "Q2136103": "order",
-    "Q37581":   "family",  "Q5868144": "family",  "Q164280":  "family",
-    "Q227936":  "family",  "Q34740":   "genus",   "Q3731207": "genus",
+    "Q36732":   "kingdom",                                # kingdom
+    "Q38348":   "phylum",                                 # phylum
+    "Q37517":   "class",   "Q5867051": "class",           # class, subclass
+    "Q2007442": "class",                                  # infraclass
+    "Q36602":   "order",   "Q5868144": "order",           # order, superorder
+    "Q5867959": "order",   "Q2889003": "order",           # suborder, infraorder
+    "Q35409":   "family",  "Q2136103": "family",          # family, superfamily
+    "Q164280":  "family",  "Q227936":  "family",          # subfamily, tribe
+    "Q3965313": "family",                                 # subtribe
+    "Q34740":   "genus",                                  # genus
 }
 
 

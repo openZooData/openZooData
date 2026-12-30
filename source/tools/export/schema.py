@@ -81,7 +81,8 @@ CREATE TABLE IF NOT EXISTS zoo_opening_hours (
     close_time  TEXT,
     valid_from  TEXT,
     valid_until TEXT,
-    label       TEXT
+    label       TEXT,
+    day_of_week_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS house_opening_hours (
@@ -92,7 +93,8 @@ CREATE TABLE IF NOT EXISTS house_opening_hours (
     close_time  TEXT,
     valid_from  TEXT,
     valid_until TEXT,
-    label       TEXT
+    label       TEXT,
+    day_of_week_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS enclosures (
@@ -137,7 +139,8 @@ CREATE TABLE IF NOT EXISTS opening_hours (
     close_time  TEXT,
     valid_from  TEXT,
     valid_until TEXT,
-    label       TEXT
+    label       TEXT,
+    day_of_week_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS species (

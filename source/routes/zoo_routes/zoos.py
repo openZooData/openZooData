@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 from db import get_pg_connection
 from extensions import limiter
 from helpers.coordinates import is_valid_slug
+from helpers import weekdays
 from helpers.authz import require_zoo_access, require_authenticated
 
 zoos_bp = Blueprint("zoos_bp", __name__)
@@ -100,7 +101,7 @@ def get_zoo(zoo):
                 WHERE zoo_id = %s
                 ORDER BY day_of_week
             """, (zoo_data["id"],))
-            zoo_data["opening_hours"] = [dict(r) for r in cur.fetchall()]
+            zoo_data["opening_hours"] = [weekdays.with_names(r) for r in cur.fetchall()]
 
         return jsonify(zoo_data), 200
     except Exception:
