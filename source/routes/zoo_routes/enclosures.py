@@ -23,6 +23,7 @@ from flask import Blueprint, jsonify, request
 from helpers.authz import require_zoo_access
 from helpers.audit import log_action
 from helpers.coordinates import is_valid_slug, round_coordinates
+from helpers.positions import clears_position, delete_position
 from helpers.ownership import foreign_reference
 from helpers.feeding import replace_times
 from db import get_pg_connection
@@ -76,6 +77,8 @@ def get_enclosures(zoo):
                     es.count_adult,
                     es.count_juvenile,
                     es.counted_at,
+                    es.domain_id,
+                    d.name AS domain_name,
                     s.german_name,
                     s.latin_name,
                     s.wikidata_id,
@@ -97,6 +100,7 @@ def get_enclosures(zoo):
                 JOIN zoo.species s ON s.id = es.species_id
                 LEFT JOIN zoo.enclosures e ON e.id = es.enclosure_id
                 LEFT JOIN zoo.houses h ON h.id = es.house_id
+                LEFT JOIN zoo.domains d ON d.id = es.domain_id
                 LEFT JOIN zoo.zoos z ON z.id = es.zoo_id
                 LEFT JOIN zoo.geo_points gp
                        ON gp.entity_type = 'enclosure_species'
@@ -113,6 +117,7 @@ def get_enclosures(zoo):
                     s.iucn_status_id, s.iucn_id, s.gbif_taxon_key,
                     e.name, e.sort_order, e.domain_id,
                     h.name, h.domain_id,
+                    es.domain_id, d.name,
                     gp.latitude, gp.longitude,
                     ms.storage_path, ms.filename,
                     mimg.storage_path, mimg.filename
@@ -255,6 +260,7 @@ def update_enclosure(zoo, es_id):
     if not data:
         return jsonify({"error": "No fields to update"}), 400
 
+    clear_position = clears_position(data)
     latitude      = data.pop("latitude", None)
     longitude     = data.pop("longitude", None)
     feeding_times = data.pop("feeding_times", None)
@@ -289,6 +295,8 @@ def update_enclosure(zoo, es_id):
                 """, values)
 
             # GPS-Position
+            if clear_position:
+                delete_position(cur, "enclosure_species", es_id)
             if latitude is not None and longitude is not None:
                 try:
                     latitude, longitude = round_coordinates(latitude, longitude)

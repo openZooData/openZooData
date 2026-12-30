@@ -76,7 +76,7 @@ def _do_export(pg, zoo_id: int, slug: str, output_path: Path):
 
         print(f"   Schreibe SQLite...")
         db.execute(
-            "INSERT OR REPLACE INTO zoos VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO zoos VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             zoo_row
         )
         db.executemany(
@@ -88,7 +88,7 @@ def _do_export(pg, zoo_id: int, slug: str, output_path: Path):
         db.executemany("INSERT OR REPLACE INTO taxonomy VALUES (?,?,?,?)", taxonomy)
         db.executemany("INSERT OR REPLACE INTO iucn_status VALUES (?,?,?,?)", iucn_status)
         db.executemany("INSERT OR REPLACE INTO iucn_trend VALUES (?,?,?)", iucn_trend)
-        db.executemany("INSERT OR REPLACE INTO houses VALUES (?,?,?,?,?,?,?)", houses)
+        db.executemany("INSERT OR REPLACE INTO houses VALUES (?,?,?,?,?,?,?,?)", houses)
         db.executemany("INSERT OR REPLACE INTO zoo_opening_hours VALUES (?,?,?,?,?,?,?,?,?)", expand_for_export(zoo_opening_hrs))
         db.executemany("INSERT OR REPLACE INTO house_opening_hours VALUES (?,?,?,?,?,?,?,?,?)", expand_for_export(house_opening_hrs))
         db.executemany("INSERT OR REPLACE INTO enclosures VALUES (?,?,?,?,?,?,?,?,?,?)", enclosures)

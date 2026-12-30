@@ -14,7 +14,7 @@ def fetch_zoo(pg, zoo_id: int) -> Optional[tuple]:
                    top_left_latitude, top_left_longitude,
                    bottom_right_latitude, bottom_right_longitude,
                    map_overlay, data_version, is_active::INT,
-                   easy_language::INT, number_animals
+                   easy_language::INT, number_animals, qr_code_enable::INT
             FROM zoos
             WHERE id = %s
         """, (zoo_id,))
@@ -123,7 +123,8 @@ def fetch_enclosures(pg, zoo_id: int) -> List[tuple]:
     with pg.cursor() as cur:
         cur.execute("""
             SELECT id, zoo_id, house_id, domain_id, name, sort_order,
-                   osm_relation_id, history, sponsor, notes
+                   osm_relation_id, history, sponsor,
+                   NULL AS notes   -- interne Notizen
             FROM enclosures
             WHERE zoo_id = %s
             ORDER BY sort_order, name
@@ -152,7 +153,7 @@ def fetch_feeding_times(pg, zoo_id: int) -> List[tuple]:
                    ft.note, ft.is_public::INT
             FROM zoo.feeding_times ft
             JOIN enclosure_species es ON es.id = ft.enclosure_species_id
-            WHERE es.zoo_id = %s
+            WHERE es.zoo_id = %s AND ft.is_public
         """, (zoo_id,))
         return cur.fetchall()
 
@@ -211,7 +212,9 @@ def fetch_houses(pg, zoo_id: int) -> List[tuple]:
     with pg.cursor() as cur:
         cur.execute("""
             SELECT id, zoo_id, name, description,
-                   history, sponsor, notes
+                   history, sponsor,
+                   NULL AS notes,  -- interne Notizen
+                   domain_id
             FROM houses
             WHERE zoo_id = %s
             ORDER BY name
@@ -246,7 +249,7 @@ def fetch_births(pg, zoo_id: int) -> List[tuple]:
                    birth_date::TEXT, count, note,
                    is_public::INT, created_at::TEXT
             FROM births
-            WHERE zoo_id = %s
+            WHERE zoo_id = %s AND is_public
             ORDER BY birth_date DESC
         """, (zoo_id,))
         return cur.fetchall()

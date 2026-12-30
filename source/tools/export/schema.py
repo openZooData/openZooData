@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS zoos (
     data_version           INTEGER DEFAULT 0,
     is_active              INTEGER DEFAULT 1,
     easy_language          INTEGER DEFAULT 0,
-    number_animals         INTEGER
+    number_animals         INTEGER,
+    qr_code_enable         INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS domains (
@@ -70,7 +71,8 @@ CREATE TABLE IF NOT EXISTS houses (
     description TEXT,
     history     TEXT,
     sponsor     TEXT,
-    notes       TEXT
+    notes       TEXT,
+    domain_id   INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS zoo_opening_hours (

@@ -266,6 +266,9 @@ def _validate_zoo_fields(data: dict) -> str | None:
         if val is not None and not time_pattern.match(str(val)):
             return f"{tf} must be in HH:MM or HH:MM:SS format"
 
+    if "qr_code_enable" in data and not isinstance(data["qr_code_enable"], bool):
+        return "qr_code_enable must be a boolean"
+
     is_active = data.get("is_active")
     if is_active is not None and not isinstance(is_active, bool):
         return "is_active must be a boolean"

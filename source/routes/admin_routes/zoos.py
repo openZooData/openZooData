@@ -176,7 +176,7 @@ def get_zoo_details(zoo):
                        z.top_left_latitude, z.top_left_longitude,
                        z.bottom_right_latitude, z.bottom_right_longitude,
                        z.map_overlay, z.icon_url, z.time_open::TEXT, z.time_close::TEXT,
-                       z.data_version, z.is_active, z.archived_at,
+                       z.data_version, z.is_active, z.archived_at, z.qr_code_enable,
                        im.storage_path || im.filename AS icon_media_path,
                        mo1.storage_path || mo1.filename AS map_overlay_1_path,
                        mo2.storage_path || mo2.filename AS map_overlay_2_path,
@@ -251,7 +251,7 @@ def update_zoo(zoo):
                       "latitude", "longitude",
                       "top_left_latitude", "top_left_longitude",
                       "bottom_right_latitude", "bottom_right_longitude",
-                      "map_overlay", "time_open", "time_close"}
+                      "map_overlay", "time_open", "time_close", "qr_code_enable"}
     ALLOWED_SUPER  = ALLOWED_TENANT | {"is_active"}
     ALLOWED        = ALLOWED_SUPER if is_super else ALLOWED_TENANT
 
