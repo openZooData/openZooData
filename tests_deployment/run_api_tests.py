@@ -61,7 +61,7 @@ def main(pytest_args: list[str]) -> int:
     run(str(work / "setup.sh"), ADMIN, url)
     env_file = work / ".env"
     with env_file.open("a") as handle:
-        handle.write(f"APP_PORT={port}\nOZD_IMAGE=openzoodata:test\n")
+        handle.write(f"APP_PORT={port}\nCONFIG_PORT={free_port()}\nOZD_IMAGE=openzoodata:test\n")
     settings = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
     compose = ("docker", "compose", "-p", project, "-f", str(REPO / "docker" / "compose.yaml"),
                "--env-file", str(env_file))

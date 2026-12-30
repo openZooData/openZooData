@@ -60,7 +60,7 @@ class Server:
             (root / source.name).write_bytes(source.read_bytes())
         self.run("sh", "setup.sh", "admin@example.test", self.url)
         with (root / ".env").open("a") as env_file:
-            env_file.write(f"APP_PORT={port}\n")
+            env_file.write(f"APP_PORT={port}\nCONFIG_PORT={free_port()}\n")
 
     def run(self, *args, check=True):
         result = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True,
