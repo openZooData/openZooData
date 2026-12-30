@@ -14,7 +14,54 @@ PostgreSQL 18 and a TLS proxy.
 
 Requirements: Docker with Compose 2.23 or newer.
 
-## Install
+## Install from a release
+
+No source code and no registry login needed. Pick a version from the
+[releases page](https://github.com/openZooData/openZooData/releases) and run, in
+an empty directory that will stay (it holds your configuration and backups):
+
+```bash
+V=v0.2.0-beta.1
+for f in SHA256SUMS compose.yaml setup.sh update.sh env.example; do
+    curl -fsSLO "https://github.com/openZooData/openZooData/releases/download/$V/$f"
+done
+sha256sum -c SHA256SUMS
+sh setup.sh admin@example.org http://192.168.1.10:5001
+docker compose up -d --wait
+```
+
+Images exist for amd64 and arm64.
+
+## Update a release installation
+
+```bash
+sh update.sh v0.2.0-beta.2
+```
+
+It verifies the download, pulls the image, writes a backup, copies it to
+`backups/` next to `compose.yaml` (the last three are kept), then starts the new
+version. `.env` and `compose.override.yaml` are not touched; put your own changes
+there, because `compose.yaml` is replaced.
+
+Migrations cannot be undone, so there is no automatic fallback. If the new
+version does not start, the script prints the steps to return to the previous
+version with the backup it just made:
+
+```bash
+cp compose.yaml.previous compose.yaml
+docker compose down
+docker volume rm openzoodata_db openzoodata_media openzoodata_sqlite
+docker compose up -d --wait
+docker compose stop app scheduler
+docker compose cp ./backups/<name> scheduler:/data/backup/
+docker compose run --rm -T scheduler python tools/restore.py <name>
+docker compose up -d --wait
+```
+
+With an external database, recreate both databases empty instead of removing the
+volumes.
+
+## Install from source
 
 ```bash
 cd docker
@@ -78,7 +125,7 @@ docker compose run --rm init python tools/migrate.py adopt
 It compares the structure and aborts with a list of differences if they do not
 match. Media files must be copied into the `media` volume separately.
 
-## Update
+## Update a source installation
 
 ```bash
 docker compose exec scheduler python tools/backup.py
@@ -117,9 +164,16 @@ already contains zoos is not overwritten.
 
 ## TrueNAS
 
-The steps above are meant to run in a shell on a system with Docker. They have
-**not yet been verified on TrueNAS**. Use new, empty databases for a first test
-(the bundled `db` profile) and check that the ports are free.
+Needs TrueNAS SCALE with a pool selected for Apps. Create a dataset for the
+installation, open a shell and run there as root (`sudo -i`):
+
+```bash
+cd /mnt/<pool>/<dataset>
+```
+
+Then follow *Install from a release*. Port 80 and 443 belong to the TrueNAS web
+interface; the default port 5001 does not collide. This path has **not yet been
+verified on TrueNAS**, including behaviour after a reboot or a TrueNAS update.
 
 ## Settings
 

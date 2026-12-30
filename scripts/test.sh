@@ -62,12 +62,13 @@ run_fast() {
     done
     port=$(docker port "$DB" 5432/tcp | head -1 | sed 's/.*://')
     (cd "$REPO" && OZD_TEST_PG_ADMIN="host=127.0.0.1 port=$port user=postgres password=$password" OZD_TEST_DOCKER= \
-        python -m pytest tests_deployment -q -p no:cacheprovider --ignore=tests_deployment/test_container.py)
+        python -m pytest tests_deployment -q -p no:cacheprovider --ignore=tests_deployment/test_container.py \
+            --ignore=tests_deployment/test_update.py)
 }
 
 run_container() {
     # Im Home-Verzeichnis, weil Colima nur dieses in Container einbinden kann.
-    (cd "$REPO" && OZD_TEST_DOCKER=1 python -m pytest tests_deployment/test_container.py -q -rs \
+    (cd "$REPO" && OZD_TEST_DOCKER=1 python -m pytest tests_deployment/test_container.py tests_deployment/test_update.py -q -rs \
         -p no:cacheprovider --basetemp="$CACHE/tmp")
 }
 
