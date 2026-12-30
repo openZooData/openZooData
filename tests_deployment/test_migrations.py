@@ -8,7 +8,7 @@ def versions(installation, db):
 
 
 def test_empty_databases_get_structure_and_master_data(migrated):
-    assert versions(migrated, "zoo") == [(1,), (2,), (3,), (4,), (5,)]
+    assert versions(migrated, "zoo") == [(1,), (2,), (3,), (4,), (5,), (6,)]
     assert versions(migrated, "auth") == [(1,), (2,), (3,)]
     counts = migrated.query("zoo", """
         SELECT (SELECT count(*) FROM zoo.feedback_types),
@@ -28,13 +28,13 @@ def test_second_run_changes_nothing(migrated):
 def test_failed_step_is_rolled_back_and_not_recorded(migrated, tmp_path):
     custom = tmp_path / "migrations"
     shutil.copytree(migrated.source / "migrations", custom)
-    (custom / "zoo" / "0006_broken.sql").write_text(
+    (custom / "zoo" / "0007_broken.sql").write_text(
         "CREATE TABLE zoo.half_done (id int);\nSELECT * FROM zoo.gibt_es_nicht;\n")
-    (custom / "zoo" / "0007_later.sql").write_text("CREATE TABLE zoo.later (id int);\n")
+    (custom / "zoo" / "0008_later.sql").write_text("CREATE TABLE zoo.later (id int);\n")
     result = migrated.run("tools/migrate.py", env={"MIGRATIONS_DIR": str(custom)}, check=False)
     assert result.returncode == 1
-    assert "0006_broken.sql" in result.stderr
-    assert versions(migrated, "zoo") == [(1,), (2,), (3,), (4,), (5,)]
+    assert "0007_broken.sql" in result.stderr
+    assert versions(migrated, "zoo") == [(1,), (2,), (3,), (4,), (5,), (6,)]
     assert migrated.query("zoo", "SELECT to_regclass('zoo.half_done'), to_regclass('zoo.later')") == [(None, None)]
 
 

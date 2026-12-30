@@ -17,6 +17,7 @@ from db import get_pg_connection
 from extensions import limiter
 from helpers.authz import require_zoo_access
 from helpers.coordinates import is_valid_slug, round_coordinates
+from helpers.positions import clears_position, delete_position
 from helpers.ownership import foreign_reference
 
 enclosure_bp = Blueprint("enclosure", __name__)
@@ -224,6 +225,7 @@ def update_enclosure(zoo, enclosure_id):
     if "name" in data and not str(data["name"]).strip():
         return jsonify({"error": "name must not be empty"}), 400
 
+    clear_position = clears_position(data)
     latitude  = data.pop("latitude", None)
     longitude = data.pop("longitude", None)
 
@@ -250,6 +252,8 @@ def update_enclosure(zoo, enclosure_id):
                 values = list(data.values()) + [enclosure_id]
                 cur.execute(f"UPDATE zoo.enclosures SET {set_clauses} WHERE id = %s", values)
 
+            if clear_position:
+                delete_position(cur, "enclosure", enclosure_id)
             if latitude is not None and longitude is not None:
                 try:
                     lat, lon = round_coordinates(latitude, longitude)

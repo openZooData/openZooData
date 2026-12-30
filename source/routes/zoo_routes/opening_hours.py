@@ -396,7 +396,7 @@ def create_location_opening_hour(zoo, loc_id):
                   data.get("label") or None))
             oh_id = cur.fetchone()["id"]
         pg.commit()
-        with pg.cursor() as _cur:
+        with pg.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as _cur:
             _zoo_id_loc = _get_zoo_id(_cur, zoo)
         log_action("location_oh_created", actor_user_id=user_id,
                    zoo_id=_zoo_id_loc, target_type="opening_hours", target_id=oh_id,
@@ -437,7 +437,7 @@ def update_location_opening_hour(zoo, loc_id, oh_id):
             if cur.rowcount == 0:
                 return jsonify({"error": "Not found"}), 404
         pg.commit()
-        with pg.cursor() as _cur:
+        with pg.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as _cur:
             _zoo_id_loc = _get_zoo_id(_cur, zoo)
         log_action("location_oh_updated", actor_user_id=user_id,
                    zoo_id=_zoo_id_loc, target_type="opening_hours", target_id=oh_id,
@@ -472,7 +472,7 @@ def delete_location_opening_hour(zoo, loc_id, oh_id):
             if cur.rowcount == 0:
                 return jsonify({"error": "Not found"}), 404
         pg.commit()
-        with pg.cursor() as _cur:
+        with pg.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as _cur:
             _zoo_id_loc = _get_zoo_id(_cur, zoo)
         log_action("location_oh_deleted", actor_user_id=user_id,
                    zoo_id=_zoo_id_loc, target_type="opening_hours", target_id=oh_id,
@@ -589,7 +589,7 @@ def create_house_opening_hour(zoo, house_id):
                   data.get("label") or None))
             oh_id = cur.fetchone()["id"]
         pg.commit()
-        with pg.cursor() as _cur:
+        with pg.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as _cur:
             _zoo_id_h = _get_zoo_id(_cur, zoo)
         log_action("house_oh_created", actor_user_id=user_id,
                    zoo_id=_zoo_id_h, target_type="house_opening_hours", target_id=oh_id,
@@ -630,7 +630,7 @@ def update_house_opening_hour(zoo, house_id, oh_id):
             if cur.rowcount == 0:
                 return jsonify({"error": "Not found"}), 404
         pg.commit()
-        with pg.cursor() as _cur:
+        with pg.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as _cur:
             _zoo_id_h = _get_zoo_id(_cur, zoo)
         log_action("house_oh_updated", actor_user_id=user_id,
                    zoo_id=_zoo_id_h, target_type="house_opening_hours", target_id=oh_id,
@@ -665,7 +665,7 @@ def delete_house_opening_hour(zoo, house_id, oh_id):
             if cur.rowcount == 0:
                 return jsonify({"error": "Not found"}), 404
         pg.commit()
-        with pg.cursor() as _cur:
+        with pg.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as _cur:
             _zoo_id_h = _get_zoo_id(_cur, zoo)
         log_action("house_oh_deleted", actor_user_id=user_id,
                    zoo_id=_zoo_id_h, target_type="house_opening_hours", target_id=oh_id,

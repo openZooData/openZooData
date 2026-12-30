@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 from db import get_pg_connection
 from extensions import limiter
 from helpers.coordinates import is_valid_slug, round_coordinates
+from helpers.positions import clears_position, delete_position
 from helpers.ownership import foreign_reference
 from helpers.authz import require_zoo_access
 from helpers.audit import log_action
@@ -69,6 +70,8 @@ def get_house(zoo, house_id):
                 SELECT h.id, h.name, h.description, h.history,
                        h.sponsor, h.notes, h.domain_id,
                        d.name AS domain_name,
+                       (SELECT COUNT(*) FROM zoo.enclosures e
+                         WHERE e.house_id = h.id) AS enclosure_count,
                        gp.latitude, gp.longitude,
                        mimg.storage_path || mimg.filename AS image_path,
                        mi.storage_path   || mi.filename   AS icon_path
@@ -202,10 +205,11 @@ def update_house(zoo, house_id):
             return jsonify({"error": "name must be at most 200 characters"}), 400
 
     # latitude/longitude go to geo_points, not houses table
+    clear_position = clears_position(data)
     latitude  = data.pop("latitude", None)
     longitude = data.pop("longitude", None)
 
-    if not data and latitude is None and longitude is None:
+    if not data and latitude is None and longitude is None and not clear_position:
         return jsonify({"error": "No fields to update"}), 400
 
     pg = None
@@ -229,6 +233,8 @@ def update_house(zoo, house_id):
                 values      = list(data.values()) + [house_id]
                 cur.execute(f"UPDATE zoo.houses SET {set_clauses} WHERE id = %s", values)
 
+            if clear_position:
+                delete_position(cur, "house", house_id)
             if latitude is not None and longitude is not None:
                 try:
                     lat, lon = round_coordinates(latitude, longitude)
