@@ -32,6 +32,18 @@ docker compose up -d --wait
 
 Images exist for amd64 and arm64.
 
+## Configuration page
+
+`http://<server>:5002` shows the server address as a QR code (scan it in
+ZooCreator under settings) and lets a user change their password. Block the port
+with your firewall if you do not want it reachable, or change it with
+`CONFIG_PORT` in `.env`. It follows `APP_BIND`: behind the bundled HTTPS proxy
+it listens on the host only (`ssh -L 5002:127.0.0.1:5002 <server>`), so that
+passwords never cross the network unencrypted.
+
+A password changed there no longer matches `ADMIN_PASSWORD` in `.env`, which is
+only used to create the first account.
+
 ## Update a release installation
 
 ```bash

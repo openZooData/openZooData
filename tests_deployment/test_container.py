@@ -48,7 +48,12 @@ class Stack:
         self.env_file = root / ".env"
         self.settings = dict(line.split("=", 1) for line in self.env_file.read_text().splitlines())
         port_key = "HTTPS_PORT" if scheme == "https" else "APP_PORT"
+        # Muss sich vom Port der API unterscheiden.
+        while (config_port := free_port()) == self.port:
+            pass
+        self.config_port = config_port
         self.settings.update({port_key: str(self.port), "HTTP_PORT": str(free_port()),
+                              "CONFIG_PORT": str(self.config_port),
                               "OZD_IMAGE": IMAGE, **(extra or {})})
         if scheme == "https":
             self.settings["APP_PORT"] = str(free_port())
@@ -245,3 +250,41 @@ def test_https_with_internal_certificate(stacks, tmp_path):
     else:
         raise AssertionError(stack.compose("logs", "caddy").stdout)
     assert stack.login(verify=str(root_cert))
+
+
+def test_config_page_shows_address_and_changes_password(tmp_path):
+    stack = Stack(tmp_path / "config")
+    try:
+        stack.up()
+        page = f"http://localhost:{stack.config_port}/"
+        response = requests.get(page, timeout=10)
+        assert response.status_code == 200 and stack.url in response.text
+        assert "data:image/png;base64," in response.text
+        assert response.headers["Cache-Control"] == "no-store"
+        # Die API bietet die Seite nicht an.
+        assert requests.post(f"{stack.url}/password", timeout=10).status_code == 404
+
+        session = requests.post(f"{stack.url}/api/v1/auth/login", timeout=10, json={
+            "email": ADMIN, "password": stack.settings["ADMIN_PASSWORD"]}).json()
+
+        def change(current, new, repeat=None):
+            return requests.post(page + "password", timeout=10, data={
+                "email": ADMIN, "current": current, "new": new, "repeat": repeat or new})
+
+        old, new = stack.settings["ADMIN_PASSWORD"], "ein-neues-passwort-42"
+        assert change("falsches-passwort", new).status_code == 403
+        assert change(old, "kurz").status_code == 400
+        assert change(old, new, "vertippt-vertippt").status_code == 400
+        assert change(old, new).status_code == 200
+
+        refresh = requests.post(f"{stack.url}/api/v1/auth/refresh", timeout=10,
+                                json={"refresh_token": session["refresh_token"]})
+        assert refresh.status_code == 403
+        stack.settings["ADMIN_PASSWORD"] = new
+        stack.login()
+        # Nach fünf Fehlversuchen ist das Konto gesperrt, auch mit richtigem Passwort.
+        for _ in range(5):
+            assert change("falsches-passwort", "noch-ein-passwort-43").status_code == 403
+        assert change(new, "noch-ein-passwort-43").status_code == 403
+    finally:
+        stack.compose("down", "-v", check=False)

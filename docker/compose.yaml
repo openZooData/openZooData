@@ -78,6 +78,27 @@ services:
       init:
         condition: service_completed_successfully
 
+  # Konfigurationsseite: QR-Code für ZooCreator und Passwort ändern.
+  # Folgt APP_BIND; hinter TLS ist sie damit nur auf dem Server selbst erreichbar.
+  config:
+    <<: *app
+    command: ["sh", "-c", "exec gunicorn --bind 0.0.0.0:5002 --workers 1 --access-logfile - config_app:app"]
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${CONFIG_BIND:-${APP_BIND:-0.0.0.0}}:${CONFIG_PORT:-5002}:5002"
+    volumes: []
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5002/status', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      start_period: 20s
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped
