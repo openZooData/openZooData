@@ -187,6 +187,54 @@ Then follow *Install from a release*. Port 80 and 443 belong to the TrueNAS web
 interface; the default port 5001 does not collide. This path has **not yet been
 verified on TrueNAS**, including behaviour after a reboot or a TrueNAS update.
 
+## Publishing to a web server
+
+An installation behind a firewall can copy its published zoos to an ordinary
+web server. Visitors load everything from there; the installation itself needs
+no incoming connection. The web server only has to serve files — no Python and
+no database.
+
+| Address | Content |
+|---|---|
+| `/feed` | list of zoos (JSON) |
+| `/feed/<zoo>` | RSS feed |
+| `/db/<zoo>` | zoo database (gzip) |
+| `/media-bundle/<zoo>` | images (ZIP) |
+
+Everything there can be downloaded **without signing in**. Only publish images
+and texts you are allowed to share.
+
+Requirements: SFTP access with password, and Apache with `.htaccess` enabled
+(the files needed are uploaded automatically). Use an account that can only
+reach the target directory, and one directory per installation.
+
+Add to `.env`:
+
+```sh
+PUBLIC_DELIVERY_URL=https://zoo.example.org
+PUBLISH_SFTP_HOST=www.example.org
+PUBLISH_SFTP_USER=feeds
+PUBLISH_SFTP_PASSWORD='secret'
+PUBLISH_SFTP_HOSTKEY='ssh-ed25519 AAAA…'
+# PUBLISH_SFTP_PORT=22
+# PUBLISH_SFTP_DIR=.          directory seen by that account
+```
+
+The host key makes sure the password is only sent to your server. Get it with
+`ssh-keyscan -p 22 -t ed25519 www.example.org` (copy everything from
+`ssh-ed25519` on) and compare it with what your provider shows.
+
+Then `docker compose up -d`. The scheduler checks every 30 seconds and uploads
+what changed; after an error it tries again after ten minutes. The
+configuration page shows the last result, `docker compose logs scheduler` the
+details. To compare every file with the web server immediately:
+
+```sh
+docker compose exec scheduler python tools/publish_static.py --all
+```
+
+Deactivated and archived zoos are removed from the web server.
+
 ## Settings
 
 See `docker/env.example`.

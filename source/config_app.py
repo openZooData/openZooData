@@ -21,6 +21,7 @@ from flask import Flask, render_template_string, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from extensions import limiter
+from helpers import public_status
 from helpers.password import PasswordError, change_password
 
 logging.basicConfig(stream=sys.stdout, level=logging.WARNING,
@@ -62,6 +63,14 @@ PAGE = """<!DOCTYPE html>
     <p>In ZooCreator unter <strong>Einstellungen → QR-Code scannen</strong>.</p>
     <code>{{ url }}</code>
   </section>
+  {% if upload %}
+  <section>
+    <h2>Öffentliche Ablage</h2>
+    {% if upload.error %}<p class="error">{{ upload.error }} ({{ upload.failed_at }})</p>{% endif %}
+    {% if upload.success_at %}<p class="ok">Zuletzt übertragen: {{ upload.success_at }}</p>
+    {% elif not upload.error %}<p>Noch nichts übertragen.</p>{% endif %}
+  </section>
+  {% endif %}
   <section>
     <h2>Passwort ändern</h2>
     {% if error %}<p class="error">{{ error }}</p>{% endif %}
@@ -85,8 +94,21 @@ def _qr_png(text):
     return base64.b64encode(buffer.getvalue()).decode()
 
 
+def _upload_status():
+    """None, wenn keine öffentliche Ablage eingerichtet ist."""
+    if not public_status.enabled():
+        return None
+    state = public_status.read()
+    error = state.get("error") or {}
+    def shown(value):
+        return value[:16].replace("T", " ") if value else None
+    return {"error": error.get("message"), "failed_at": shown(error.get("at")),
+            "success_at": shown(state.get("success_at"))}
+
+
 def _page(status=200, **context):
-    return render_template_string(PAGE, qr=_qr_png(PUBLIC_BASE_URL), url=PUBLIC_BASE_URL, **context), status
+    return render_template_string(PAGE, qr=_qr_png(PUBLIC_BASE_URL), url=PUBLIC_BASE_URL,
+                                  upload=_upload_status(), **context), status
 
 
 @app.get("/")

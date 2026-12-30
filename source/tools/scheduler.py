@@ -3,6 +3,7 @@
 tools/scheduler.py — geplante Läufe der Container-Installation.
 
 - Übersetzungsprüfung alle 10 Minuten, nur mit OPENAI_API_KEY_1
+- Übertragung auf die öffentliche Ablage alle 30 Sekunden, nur mit PUBLISH_SFTP_HOST
 - Feedback-Auswertung, Kürzen alter IP-Adressen und Backup täglich um DAILY_AT (Vorgabe 03:00, Zeitzone TZ)
 
 Fehlt beim Start eine Sicherung aus den letzten 24 Stunden, läuft der
@@ -43,6 +44,18 @@ def check_translations() -> None:
         run("check_translations_cron.py")
 
 
+def publish_public() -> None:
+    """Ohne Startmeldung: Meist gibt es nichts zu tun."""
+    if os.environ.get("PUBLISH_SFTP_HOST"):
+        subprocess.run([sys.executable, str(TOOLS / "publish_static.py")])
+
+
+def publish_loop() -> None:
+    while True:
+        publish_public()
+        time.sleep(30)
+
+
 def daily() -> None:
     for script in DAILY_JOBS:
         run(script)
@@ -71,6 +84,7 @@ def main() -> None:
     if not os.environ.get("OPENAI_API_KEY_1"):
         logging.info("Kein OPENAI_API_KEY_1: keine Übersetzungsprüfung")
     threading.Thread(target=translation_loop, args=(interval,), daemon=True).start()
+    threading.Thread(target=publish_loop, daemon=True).start()
 
     if daily_is_overdue(datetime.now()):
         daily()
