@@ -5,6 +5,9 @@ All notable changes to OpenZooData will be documented here.
 ## [Unreleased]
 
 ### Added
+- Publishing to a plain web server: an installation can upload zoo list, feeds,
+  databases and media bundles by SFTP, so visitors never reach the
+  installation itself (see `docs/docker.md`)
 - `enclosure_species` as the central link between a species and its location
   in the zoo (enclosure and/or house), replacing the previous direct
   `enclosure`-only relationship

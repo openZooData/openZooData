@@ -34,6 +34,14 @@ x-app: &app
     TZ: ${TZ:-Europe/Berlin}
     DAILY_AT: ${DAILY_AT:-03:00}
     BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    # Öffentliche Ablage (optional), siehe docs/docker.md
+    PUBLIC_DELIVERY_URL: ${PUBLIC_DELIVERY_URL:-}
+    PUBLISH_SFTP_HOST: ${PUBLISH_SFTP_HOST:-}
+    PUBLISH_SFTP_PORT: ${PUBLISH_SFTP_PORT:-22}
+    PUBLISH_SFTP_USER: ${PUBLISH_SFTP_USER:-}
+    PUBLISH_SFTP_PASSWORD: ${PUBLISH_SFTP_PASSWORD:-}
+    PUBLISH_SFTP_HOSTKEY: ${PUBLISH_SFTP_HOSTKEY:-}
+    PUBLISH_SFTP_DIR: ${PUBLISH_SFTP_DIR:-.}
   volumes:
     - media:/data/media
     - sqlite:/data/sqlite
@@ -87,7 +95,9 @@ services:
     init: true
     ports:
       - "${CONFIG_BIND:-${APP_BIND:-0.0.0.0}}:${CONFIG_PORT:-5002}:5002"
-    volumes: []
+    # Nur lesen: Stand der Übertragung auf die öffentliche Ablage.
+    volumes:
+      - sqlite:/data/sqlite:ro
     depends_on:
       init:
         condition: service_completed_successfully
