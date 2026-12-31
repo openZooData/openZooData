@@ -13,7 +13,10 @@ def fetch_zoo(pg, zoo_id: int) -> Optional[tuple]:
             SELECT id, slug, name, url, description, email,
                    top_left_latitude, top_left_longitude,
                    bottom_right_latitude, bottom_right_longitude,
-                   map_overlay, data_version, is_active::INT,
+                   map_overlay,
+                   -- Hochgezählt wird erst nach dem Export; die Datei trägt schon die neue Version.
+                   COALESCE(data_version, 0) + 1,
+                   is_active::INT,
                    easy_language::INT, number_animals, qr_code_enable::INT
             FROM zoos
             WHERE id = %s
@@ -309,7 +312,9 @@ def fetch_media(pg, zoo_id: int) -> List[tuple]:
                 SELECT id FROM zoo.enclosure_species WHERE zoo_id = %s))
             OR (m.entity_type = 'house' AND m.entity_id IN (
                 SELECT id FROM zoo.houses WHERE zoo_id = %s))
-        """, (zoo_id, zoo_id, zoo_id, zoo_id, zoo_id, zoo_id))
+            -- Bereiche ohne eigenen Zoo gelten für alle; ihr Bild gehört dem Zoo.
+            OR (m.entity_type = 'domain' AND m.zoo_id = %s)
+        """, (zoo_id, zoo_id, zoo_id, zoo_id, zoo_id, zoo_id, zoo_id))
         return cur.fetchall()
 
 

@@ -61,6 +61,18 @@ def test_published_file_contains_only_public_data(api, entry, base_url, jwt_head
             api("DELETE", path)
 
 
+def test_published_file_carries_the_announced_version(base_url, jwt_headers, test_zoo, tmp_path):
+    def announced():
+        zoo = requests.get(f"{base_url}/feed").json()
+        return next(z["version"] for z in zoo if z["slug"] == test_zoo)
+
+    for _ in range(2):
+        db = published(base_url, jwt_headers, test_zoo, tmp_path)
+        stored = db.execute("SELECT data_version FROM zoos").fetchone()[0]
+        db.close()
+        assert stored == announced()
+
+
 def test_published_file_has_qr_flag_and_house_domain(api, base_url, jwt_headers, test_zoo, tmp_path):
     admin = f"{base_url}/api/v1/admin/zoos/{test_zoo}"
     domain = api("GET", "/domains", 200).json()[0]["id"]
@@ -159,3 +171,19 @@ def test_zoo_map_overlay_upload_replace_delete(base_url, jwt_headers, test_zoo):
                                headers=auth, params={"zoo": test_zoo})
     assert response.status_code == 200, response.text
     assert stored()["map_overlay_1_path"] is None
+
+
+def test_published_file_names_the_domain_image(api, base_url, jwt_headers, test_zoo, tmp_path):
+    auth = {"Authorization": jwt_headers["Authorization"]}
+    domain = api("GET", "/domains", 200).json()[0]
+    png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+    upload = requests.post(f"{base_url}/api/v1/media/domain/{domain['id']}", headers=auth,
+                           data={"zoo": test_zoo}, files={"file": ("bereich.png", png, "image/png")})
+    assert upload.status_code == 201, upload.text
+    try:
+        db = published(base_url, jwt_headers, test_zoo, tmp_path)
+        rows = db.execute("SELECT entity_id FROM media WHERE entity_type = 'domain'").fetchall()
+        db.close()
+        assert (domain["id"],) in rows
+    finally:
+        requests.delete(f"{base_url}/api/v1/media/{upload.json()['id']}", headers=auth, params={"zoo": test_zoo})
