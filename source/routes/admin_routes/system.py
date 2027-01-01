@@ -1,4 +1,5 @@
 import logging
+import re
 import psycopg2
 import psycopg2.extras
 from flask import Blueprint, jsonify, request
@@ -34,6 +35,17 @@ def get_settings():
         if conn: conn.close()
 
 
+def _setting_value(value, value_type):
+    """Wert als gespeicherter Text, None wenn er nicht zum Typ passt."""
+    text = str(value).strip()
+    if value_type == "int":
+        ok = not isinstance(value, bool) and re.fullmatch(r"[0-9]{1,7}", text) and int(text) > 0
+        return str(int(text)) if ok else None
+    if value_type == "bool":
+        return text.lower() if text.lower() in ("true", "false") else None
+    return str(value)
+
+
 @admin_system_bp.route("/api/v1/admin/settings/<key>", methods=["PUT"])
 @limiter.limit("30 per minute")
 def update_setting(key):
@@ -53,13 +65,18 @@ def update_setting(key):
     try:
         conn = get_auth_connection()
         with conn.cursor() as cur:
+            cur.execute("SELECT value_type FROM auth.system_settings WHERE key = %s", (key,))
+            row = cur.fetchone()
+            if not row:
+                return jsonify({"error": "Setting not found"}), 404
+            value = _setting_value(value, row[0])
+            if value is None:
+                return jsonify({"error": f"value must be of type {row[0]}"}), 400
             cur.execute("""
                 UPDATE auth.system_settings
                 SET value = %s, updated_by = %s, updated_at = NOW()
                 WHERE key = %s RETURNING key
-            """, (str(value), actor_id, key))
-            if not cur.fetchone():
-                return jsonify({"error": "Setting not found"}), 404
+            """, (value, actor_id, key))
         conn.commit()
 
         # Fix 8: Wert NICHT loggen — könnte sensitiv sein
@@ -208,6 +225,7 @@ def list_proposals():
         if conn: conn.close()
 
 
+@admin_system_bp.route("/api/v1/admin/proposals/<int:proposal_id>/approve", methods=["PUT"])
 @limiter.limit("30 per minute")
 def approve_proposal(proposal_id):
     """Proposal genehmigen. super_admin oder moderator."""
@@ -248,6 +266,7 @@ def approve_proposal(proposal_id):
         if conn: conn.close()
 
 
+@admin_system_bp.route("/api/v1/admin/proposals/<int:proposal_id>/reject", methods=["PUT"])
 @limiter.limit("30 per minute")
 def reject_proposal(proposal_id):
     """Proposal ablehnen. super_admin oder moderator."""

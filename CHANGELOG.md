@@ -4,6 +4,25 @@ All notable changes to OpenZooData will be documented here.
 
 ## [Unreleased]
 
+### Fixed
+- The feed reports the position of the zoo instead of the north-west corner of
+  the map area
+- `/db/<zoo>` no longer delivers deactivated zoos
+- Locations and animal houses accept several opening hours per weekday with
+  different periods; the same period twice answers 409 (migration 0007)
+- The links in invitation and password reset mails open a page that sets the
+  password
+- Species proposals can be approved and rejected, and a zoo can be removed from
+  a tenant: the routes were missing
+- System settings are checked against their type
+- Passwords longer than 72 bytes no longer cause a server error
+
+### Added
+- `PUT /api/v1/admin/zoos/<zoo>/tenant` moves a zoo to another tenant
+
+### Removed
+- `DELETE /api/v1/admin/test-fixtures/rbac`
+
 ### Added
 - Publishing to a plain web server: an installation can upload zoo list, feeds,
   databases and media bundles by SFTP, so visitors never reach the

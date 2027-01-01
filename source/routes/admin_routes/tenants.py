@@ -290,6 +290,7 @@ def assign_zoo_to_tenant(tenant_id):
         if conn: conn.close()
 
 
+@admin_tenants_bp.route("/api/v1/admin/tenants/<int:tenant_id>/zoos/<zoo>", methods=["DELETE"])
 @limiter.limit("10 per minute")
 def remove_zoo_from_tenant(tenant_id, zoo):
     """Zuordnung Zoo ↔ Tenant entfernen. Nur super_admin."""
@@ -330,3 +331,50 @@ def remove_zoo_from_tenant(tenant_id, zoo):
 
 
 # ── A6 + A7: Zoo-Rolle vergeben / entziehen ──────────────────────────────────
+
+
+@admin_tenants_bp.route("/api/v1/admin/zoos/<zoo>/tenant", methods=["PUT"])
+@limiter.limit("30 per minute")
+def move_zoo(zoo):
+    """
+    Zoo in einem Schritt einem anderen Tenant zuordnen. Nur super_admin.
+    Body: { tenant_id }
+    """
+    actor_id, err = require_super_admin()
+    if err: return err
+
+    if not is_valid_slug(zoo):
+        return jsonify({"error": "Invalid zoo identifier"}), 400
+    tenant_id = (request.get_json(silent=True) or {}).get("tenant_id")
+    if not isinstance(tenant_id, int) or isinstance(tenant_id, bool):
+        return jsonify({"error": "tenant_id required"}), 400
+
+    try:
+        zoo_id = _get_zoo_id_by_slug(zoo)
+    except ValueError:
+        return jsonify({"error": "Zoo not found"}), 404
+
+    conn = None
+    try:
+        conn = get_auth_connection()
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM auth.tenants WHERE id = %s AND is_active = TRUE",
+                        (tenant_id,))
+            if not cur.fetchone():
+                return jsonify({"error": "Tenant not found or inactive"}), 404
+            cur.execute("DELETE FROM auth.tenant_zoos WHERE zoo_id = %s", (zoo_id,))
+            cur.execute("INSERT INTO auth.tenant_zoos (tenant_id, zoo_id) VALUES (%s, %s)",
+                        (tenant_id, zoo_id))
+        conn.commit()
+
+        log_action("tenant_zoo_assigned", actor_user_id=actor_id,
+                   tenant_id=tenant_id, zoo_id=zoo_id,
+                   details={"zoo_slug": zoo, "moved": True})
+        return jsonify({"message": "Zoo moved"}), 200
+
+    except Exception:
+        if conn: conn.rollback()
+        logging.exception(f"Exception in PUT /admin/zoos/{zoo}/tenant")
+        return jsonify({"error": "Internal server error"}), 500
+    finally:
+        if conn: conn.close()

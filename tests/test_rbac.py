@@ -77,10 +77,9 @@ def admin_token():
 @pytest.fixture(scope="module")
 def rbac_setup(admin_token):
     """
-    Legt alle RBAC-Testdaten an und räumt nach den Tests auf.
+    Legt alle RBAC-Testdaten an.
     Gibt ein Dict mit allen IDs und Tokens zurück.
 
-    Cleanup immer via finally — auch bei Test-Fehlern.
     """
     ctx = {
         "tenant_a_id": None, "tenant_b_id": None,
@@ -92,125 +91,113 @@ def rbac_setup(admin_token):
     }
     h = _super_headers(admin_token)
 
-    # ── Pre-Cleanup: Reste aus fehlgeschlagenen Läufen entfernen ────────────
-    # Dedizierter Endpoint — harter DELETE, idempotent, kein Soft-Delete.
-    requests.delete(f"{BASE_URL}/api/v1/admin/test-fixtures/rbac", headers=h)
-    import time as _time
-    _time.sleep(2)
+    # Die API-Tests laufen gegen eine Wegwerf-Installation; aufräumen ist unnötig.
+    # ── Tenants anlegen ──────────────────────────────────────────────────
+    r = requests.post(f"{BASE_URL}/api/v1/admin/tenants",
+                      headers=h, json={"name": "RBAC Tenant A", "plan": "free"})
+    assert r.status_code == 201, f"Tenant A: {r.text}"
+    ctx["tenant_a_id"] = r.json()["id"]
 
-    try:
-        # ── Tenants anlegen ──────────────────────────────────────────────────
-        r = requests.post(f"{BASE_URL}/api/v1/admin/tenants",
-                          headers=h, json={"name": "RBAC Tenant A", "plan": "free"})
-        assert r.status_code == 201, f"Tenant A: {r.text}"
-        ctx["tenant_a_id"] = r.json()["id"]
+    r = requests.post(f"{BASE_URL}/api/v1/admin/tenants",
+                      headers=h, json={"name": "RBAC Tenant B", "plan": "free"})
+    assert r.status_code == 201, f"Tenant B: {r.text}"
+    ctx["tenant_b_id"] = r.json()["id"]
 
-        r = requests.post(f"{BASE_URL}/api/v1/admin/tenants",
-                          headers=h, json={"name": "RBAC Tenant B", "plan": "free"})
-        assert r.status_code == 201, f"Tenant B: {r.text}"
-        ctx["tenant_b_id"] = r.json()["id"]
+    # Tenant C (für inaktiven Tenant Test) — sofort deaktivieren
+    r = requests.post(f"{BASE_URL}/api/v1/admin/tenants",
+                      headers=h, json={"name": "RBAC Tenant Inactive", "plan": "free"})
+    assert r.status_code == 201
+    ctx["tenant_inactive_id"] = r.json()["id"]
 
-        # Tenant C (für inaktiven Tenant Test) — sofort deaktivieren
-        r = requests.post(f"{BASE_URL}/api/v1/admin/tenants",
-                          headers=h, json={"name": "RBAC Tenant Inactive", "plan": "free"})
-        assert r.status_code == 201
-        ctx["tenant_inactive_id"] = r.json()["id"]
+    # ── Zoos anlegen ─────────────────────────────────────────────────────
+    r = requests.post(f"{BASE_URL}/api/v1/admin/zoos",
+                      headers=h,
+                      json={"slug": "rbac_zoo_a", "name": "RBAC Zoo A",
+                            "is_active": True})
+    assert r.status_code in (200, 201), f"Zoo A: {r.text}"
+    ctx["zoo_a_id"] = r.json()["id"]
 
-        # ── Zoos anlegen ─────────────────────────────────────────────────────
-        r = requests.post(f"{BASE_URL}/api/v1/admin/zoos",
+    r = requests.post(f"{BASE_URL}/api/v1/admin/zoos",
+                      headers=h,
+                      json={"slug": "rbac_zoo_b", "name": "RBAC Zoo B",
+                            "is_active": True})
+    assert r.status_code in (200, 201), f"Zoo B: {r.text}"
+    ctx["zoo_b_id"] = r.json()["id"]
+
+    # ── Zoos Tenants zuordnen ────────────────────────────────────────────
+    r = requests.post(
+        f"{BASE_URL}/api/v1/admin/tenants/{ctx['tenant_a_id']}/zoos",
+        headers=h, json={"zoo_slug": "rbac_zoo_a"})
+    assert r.status_code in (200, 201), f"Zoo A → Tenant A: {r.text}"
+
+    r = requests.post(
+        f"{BASE_URL}/api/v1/admin/tenants/{ctx['tenant_b_id']}/zoos",
+        headers=h, json={"zoo_slug": "rbac_zoo_b"})
+    assert r.status_code in (200, 201), f"Zoo B → Tenant B: {r.text}"
+
+    # ── User anlegen ─────────────────────────────────────────────────────
+    suffix = uuid.uuid4().hex[:6]
+
+    def _create_user(email_prefix, tenant_id):
+        email = f"{email_prefix}.{suffix}@rbac.test"
+        r = requests.post(f"{BASE_URL}/api/v1/auth/register",
                           headers=h,
-                          json={"slug": "rbac_zoo_a", "name": "RBAC Zoo A",
-                                "is_active": True})
-        assert r.status_code in (200, 201), f"Zoo A: {r.text}"
-        ctx["zoo_a_id"] = r.json()["id"]
+                          json={"email": email, "tenant_id": tenant_id})
+        assert r.status_code == 201, f"User {email}: {r.text}"
+        data = r.json()
+        user_id = data["id"]
+        # Invite annehmen — invite_url direkt in Response (kein SMTP)
+        invite_url = data.get("invite_url", "")
+        if invite_url:
+            token = invite_url.rstrip("/").split("/")[-1]
+            ri = requests.post(
+                f"{BASE_URL}/api/v1/auth/invite/{token}",
+                json={"password": RBAC_PASSWORD})
+            assert ri.status_code == 200, \
+                f"Invite für {email}: {ri.text}"
+        return user_id, email
 
-        r = requests.post(f"{BASE_URL}/api/v1/admin/zoos",
-                          headers=h,
-                          json={"slug": "rbac_zoo_b", "name": "RBAC Zoo B",
-                                "is_active": True})
-        assert r.status_code in (200, 201), f"Zoo B: {r.text}"
-        ctx["zoo_b_id"] = r.json()["id"]
+    ctx["user_viewer_id"], ctx["viewer_email"] = \
+        _create_user("rbac.viewer", ctx["tenant_a_id"])
+    ctx["user_editor_id"], ctx["editor_email"] = \
+        _create_user("rbac.editor", ctx["tenant_a_id"])
+    ctx["user_zoo_admin_id"], ctx["zoo_admin_email"] = \
+        _create_user("rbac.zooadmin", ctx["tenant_a_id"])
+    ctx["user_tenant_b_id"], ctx["tenant_b_email"] = \
+        _create_user("rbac.tenantb", ctx["tenant_b_id"])
+    ctx["user_inactive_tenant_id"], ctx["inactive_tenant_email"] = \
+        _create_user("rbac.inactive", ctx["tenant_inactive_id"])
 
-        # ── Zoos Tenants zuordnen ────────────────────────────────────────────
+    # ── Rollen vergeben ──────────────────────────────────────────────────
+    def _grant_zoo_role(user_id, zoo_slug, role):
         r = requests.post(
-            f"{BASE_URL}/api/v1/admin/tenants/{ctx['tenant_a_id']}/zoos",
-            headers=h, json={"zoo_slug": "rbac_zoo_a"})
-        assert r.status_code in (200, 201), f"Zoo A → Tenant A: {r.text}"
+            f"{BASE_URL}/api/v1/admin/users/{user_id}/roles/zoo",
+            headers=h,
+            json={"zoo_slug": zoo_slug, "role": role})
+        assert r.status_code == 201, \
+            f"Rolle {role} für {user_id} auf {zoo_slug}: {r.text}"
 
-        r = requests.post(
-            f"{BASE_URL}/api/v1/admin/tenants/{ctx['tenant_b_id']}/zoos",
-            headers=h, json={"zoo_slug": "rbac_zoo_b"})
-        assert r.status_code in (200, 201), f"Zoo B → Tenant B: {r.text}"
+    _grant_zoo_role(ctx["user_viewer_id"],   "rbac_zoo_a", "viewer")
+    _grant_zoo_role(ctx["user_editor_id"],   "rbac_zoo_a", "editor")
+    _grant_zoo_role(ctx["user_zoo_admin_id"],"rbac_zoo_a", "zoo_admin")
+    _grant_zoo_role(ctx["user_tenant_b_id"], "rbac_zoo_b", "zoo_admin")
 
-        # ── User anlegen ─────────────────────────────────────────────────────
-        suffix = uuid.uuid4().hex[:6]
+    # ── Login für alle User VOR Tenant-Deaktivierung ───────────────────
+    ctx["token_viewer"]    = _login(ctx["viewer_email"],    RBAC_PASSWORD)
+    ctx["token_editor"]    = _login(ctx["editor_email"],    RBAC_PASSWORD)
+    ctx["token_zoo_admin"] = _login(ctx["zoo_admin_email"], RBAC_PASSWORD)
+    ctx["token_tenant_b"]  = _login(ctx["tenant_b_email"],  RBAC_PASSWORD)
+    # Token VOR Deaktivierung holen — danach wäre Login nicht mehr möglich
+    ctx["token_inactive_tenant"] = _login(
+        ctx["inactive_tenant_email"], RBAC_PASSWORD)
 
-        def _create_user(email_prefix, tenant_id):
-            email = f"{email_prefix}.{suffix}@rbac.test"
-            r = requests.post(f"{BASE_URL}/api/v1/auth/register",
-                              headers=h,
-                              json={"email": email, "tenant_id": tenant_id})
-            assert r.status_code == 201, f"User {email}: {r.text}"
-            data = r.json()
-            user_id = data["id"]
-            # Invite annehmen — invite_url direkt in Response (kein SMTP)
-            invite_url = data.get("invite_url", "")
-            if invite_url:
-                token = invite_url.rstrip("/").split("/")[-1]
-                ri = requests.post(
-                    f"{BASE_URL}/api/v1/auth/invite/{token}",
-                    json={"password": RBAC_PASSWORD})
-                assert ri.status_code == 200, \
-                    f"Invite für {email}: {ri.text}"
-            return user_id, email
+    # Tenant C jetzt deaktivieren — Token ist bereits gesichert
+    r = requests.delete(
+        f"{BASE_URL}/api/v1/admin/tenants/{ctx['tenant_inactive_id']}",
+        headers=h)
+    assert r.status_code == 200, f"Tenant C deaktivieren: {r.text}"
 
-        ctx["user_viewer_id"], ctx["viewer_email"] = \
-            _create_user("rbac.viewer", ctx["tenant_a_id"])
-        ctx["user_editor_id"], ctx["editor_email"] = \
-            _create_user("rbac.editor", ctx["tenant_a_id"])
-        ctx["user_zoo_admin_id"], ctx["zoo_admin_email"] = \
-            _create_user("rbac.zooadmin", ctx["tenant_a_id"])
-        ctx["user_tenant_b_id"], ctx["tenant_b_email"] = \
-            _create_user("rbac.tenantb", ctx["tenant_b_id"])
-        ctx["user_inactive_tenant_id"], ctx["inactive_tenant_email"] = \
-            _create_user("rbac.inactive", ctx["tenant_inactive_id"])
-
-        # ── Rollen vergeben ──────────────────────────────────────────────────
-        def _grant_zoo_role(user_id, zoo_slug, role):
-            r = requests.post(
-                f"{BASE_URL}/api/v1/admin/users/{user_id}/roles/zoo",
-                headers=h,
-                json={"zoo_slug": zoo_slug, "role": role})
-            assert r.status_code == 201, \
-                f"Rolle {role} für {user_id} auf {zoo_slug}: {r.text}"
-
-        _grant_zoo_role(ctx["user_viewer_id"],   "rbac_zoo_a", "viewer")
-        _grant_zoo_role(ctx["user_editor_id"],   "rbac_zoo_a", "editor")
-        _grant_zoo_role(ctx["user_zoo_admin_id"],"rbac_zoo_a", "zoo_admin")
-        _grant_zoo_role(ctx["user_tenant_b_id"], "rbac_zoo_b", "zoo_admin")
-
-        # ── Login für alle User VOR Tenant-Deaktivierung ───────────────────
-        ctx["token_viewer"]    = _login(ctx["viewer_email"],    RBAC_PASSWORD)
-        ctx["token_editor"]    = _login(ctx["editor_email"],    RBAC_PASSWORD)
-        ctx["token_zoo_admin"] = _login(ctx["zoo_admin_email"], RBAC_PASSWORD)
-        ctx["token_tenant_b"]  = _login(ctx["tenant_b_email"],  RBAC_PASSWORD)
-        # Token VOR Deaktivierung holen — danach wäre Login nicht mehr möglich
-        ctx["token_inactive_tenant"] = _login(
-            ctx["inactive_tenant_email"], RBAC_PASSWORD)
-
-        # Tenant C jetzt deaktivieren — Token ist bereits gesichert
-        r = requests.delete(
-            f"{BASE_URL}/api/v1/admin/tenants/{ctx['tenant_inactive_id']}",
-            headers=h)
-        assert r.status_code == 200, f"Tenant C deaktivieren: {r.text}"
-
-        yield ctx
-
-    finally:
-        # ── Cleanup — immer ausführen ────────────────────────────────────────
-        # Dedizierter Endpoint — harter DELETE, idempotent.
-        requests.delete(f"{BASE_URL}/api/v1/admin/test-fixtures/rbac",
-                        headers=h)
+    yield ctx
 
 
 ###############################################################################

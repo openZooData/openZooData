@@ -11,6 +11,7 @@ from helpers.auth_utils import (
     verify_access_token, create_access_token,
     REFRESH_EXPIRY_DAYS, _get_setting_int
 )
+from helpers import accounts
 from helpers.audit import log_action
 from helpers.authz import require_super_admin
 from db import get_auth_connection
@@ -73,7 +74,8 @@ def login():
                 return jsonify({"error": "Invalid credentials"}), 403
 
             # Passwort prüfen
-            if not bcrypt.checkpw(password.encode(), user["password_hash"].encode()):
+            if not bcrypt.checkpw(password.encode()[:accounts.MAX_PASSWORD_BYTES],
+                                  user["password_hash"].encode()):
                 new_count = (user["failed_login_count"] or 0) + 1
                 if new_count >= MAX_FAILED_LOGINS:
                     cur.execute("""
@@ -362,63 +364,19 @@ def accept_invite(token):
     Nimmt einen Invite an und setzt das initiale Passwort.
     Body: { password }
     """
-    data = request.get_json(silent=True) or {}
-    password = data.get("password", "")
-
-    if len(password) < 12:
-        return jsonify({"error": "password must be at least 12 characters"}), 400
-
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-    pw_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-
-    conn = None
+    password = str((request.get_json(silent=True) or {}).get("password", ""))
     try:
-        conn = get_auth_connection()
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            cur.execute("""
-                SELECT i.id AS invite_id, i.user_id, u.email, u.tenant_id, u.is_active
-                FROM auth.invites i
-                JOIN auth.users u ON u.id = i.user_id
-                LEFT JOIN auth.tenants t ON t.id = u.tenant_id
-                WHERE i.invite_token_hash = %s
-                  AND i.invite_accepted_at IS NULL
-                  AND i.invite_expires > NOW()
-                  AND u.is_active = TRUE
-                  AND (u.tenant_id IS NULL OR t.is_active = TRUE)
-            """, (token_hash,))
-            invite = cur.fetchone()
-            if not invite:
-                return jsonify({"error": "Invalid or expired invite"}), 403
-
-            cur.execute("""
-                UPDATE auth.users
-                SET password_hash = %s,
-                    must_change_password = FALSE,
-                    failed_login_count = 0,
-                    locked_until = NULL
-                WHERE id = %s
-            """, (pw_hash, invite["user_id"]))
-
-            cur.execute("""
-                UPDATE auth.invites
-                SET invite_accepted_at = NOW()
-                WHERE id = %s
-            """, (invite["invite_id"],))
-
-        conn.commit()
-        log_action("invite_accepted", actor_user_id=invite["user_id"],
-                   tenant_id=invite["tenant_id"], target_type="user",
-                   target_id=invite["user_id"])
-        return jsonify({"message": "Invite accepted"}), 200
-
+        accounts.accept_invite(token, password)
+    except accounts.AccountError as error:
+        message, status = {
+            "too_short": ("password must be at least 12 characters", 400),
+            "too_long": ("password must be at most 72 bytes", 400),
+        }.get(error.reason, ("Invalid or expired invite", 403))
+        return jsonify({"error": message}), status
     except Exception:
-        if conn:
-            conn.rollback()
         logging.exception("Exception in /auth/invite")
         return jsonify({"error": "Internal server error"}), 500
-    finally:
-        if conn:
-            conn.close()
+    return jsonify({"message": "Invite accepted"}), 200
 
 
 def _send_invite_email(email: str, display_name: str, invite_url: str) -> bool:

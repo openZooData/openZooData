@@ -13,7 +13,7 @@ FEED_VERSION = "1.0"
 
 # Spalten in der Reihenfolge, die build_feed erwartet.
 ZOO_COLUMNS = """id, slug, name, url, description,
-                 top_left_latitude, top_left_longitude,
+                 latitude, longitude,
                  data_version, media_version, icon_url"""
 
 

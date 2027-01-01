@@ -62,6 +62,7 @@ from routes.zoo_routes import register_zoo_blueprints
 from routes.admin_routes import register_admin_blueprints
 from routes.media_bundle import media_bundle_bp
 from routes.qr           import qr_bp
+from routes.password_pages import password_pages_bp
 
 app.register_blueprint(auth_bp)
 app.register_blueprint(app_auth_bp)
@@ -72,6 +73,7 @@ app.register_blueprint(feedback_bp)
 app.register_blueprint(feed_bp)
 app.register_blueprint(media_bundle_bp)
 app.register_blueprint(qr_bp)
+app.register_blueprint(password_pages_bp)
 register_zoo_blueprints(app)
 register_admin_blueprints(app)
 
