@@ -2,13 +2,13 @@ import logging
 import os
 import hashlib
 import secrets as secrets_module
-import bcrypt
 import psycopg2
 import psycopg2.extras
 from flask import Blueprint, jsonify, request
 from db import get_auth_connection
 from extensions import limiter
 from helpers.authz import require_super_admin
+from helpers import accounts
 from helpers.audit import log_action
 from routes.admin_routes.helpers import (_would_remove_last_super_admin)
 
@@ -319,64 +319,24 @@ def confirm_password_reset():
     Fix 7: Token-Verbrauch atomar via UPDATE ... RETURNING.
     """
     data         = request.get_json(silent=True) or {}
-    token        = data.get("token", "").strip()
-    new_password = data.get("new_password", "")
+    token        = str(data.get("token", "")).strip()
+    new_password = str(data.get("new_password", ""))
 
     if not token or not new_password:
         return jsonify({"error": "token and new_password required"}), 400
-    if len(new_password) < 12:
-        return jsonify({"error": "new_password must be at least 12 characters"}), 400
-
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-
-    conn = None
     try:
-        conn = get_auth_connection()
-        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-            # Fix 7: Atomar markieren und prüfen in einem Statement
-            cur.execute("""
-                UPDATE auth.password_resets
-                SET used_at = NOW()
-                WHERE reset_token_hash = %s
-                  AND used_at IS NULL
-                  AND reset_expires > NOW()
-                RETURNING id, user_id
-            """, (token_hash,))
-            reset = cur.fetchone()
-            if not reset:
-                return jsonify({"error": "Invalid or expired token"}), 403
-
-            pw_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
-
-            # Fix v2.4: Nur aktive User dürfen ihr Passwort zurücksetzen.
-            cur.execute("""
-                UPDATE auth.users
-                SET password_hash = %s,
-                    must_change_password = FALSE,
-                    failed_login_count = 0,
-                    locked_until = NULL
-                WHERE id = %s AND is_active = TRUE
-                RETURNING id
-            """, (pw_hash, reset["user_id"]))
-            if not cur.fetchone():
-                return jsonify({"error": "User is inactive"}), 403
-
-            cur.execute("""
-                UPDATE auth.refresh_tokens SET is_active = FALSE
-                WHERE user_id = %s
-            """, (reset["user_id"],))
-
-        conn.commit()
-        log_action("password_reset_done", target_type="user",
-                   target_id=reset["user_id"])
-        return jsonify({"message": "Password reset successful"}), 200
-
+        accounts.reset_password(token, new_password)
+    except accounts.AccountError as error:
+        message, status = {
+            "too_short": ("new_password must be at least 12 characters", 400),
+            "too_long": ("new_password must be at most 72 bytes", 400),
+            "inactive": ("User is inactive", 403),
+        }.get(error.reason, ("Invalid or expired token", 403))
+        return jsonify({"error": message}), status
     except Exception:
-        if conn: conn.rollback()
         logging.exception("Exception in /auth/password-reset/confirm")
         return jsonify({"error": "Internal server error"}), 500
-    finally:
-        if conn: conn.close()
+    return jsonify({"message": "Password reset successful"}), 200
 
 
 # ── B7: Globale Rollen ────────────────────────────────────────────────────────

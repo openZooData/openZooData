@@ -2491,7 +2491,6 @@ Registered admin blueprints:
 | `users.py` | user management |
 | `roles.py` | role assignment |
 | `system.py` | system settings |
-| `fixtures.py` | test fixtures |
 
 All admin endpoints require administrative JWT-based authorization.
 
@@ -2529,18 +2528,6 @@ zoo setting → tenant setting → global setting → default
 This is visible in the publish error notification setting.
 
 ---
-
-## `source/routes/admin_routes/fixtures.py`
-
-The fixtures blueprint is intended for tests, especially RBAC fixtures.
-
-Typical endpoint:
-
-```text
-/api/v1/admin/test-fixtures/rbac
-```
-
-This endpoint should not be enabled or exposed in production unless explicitly intended.
 
 ---
 

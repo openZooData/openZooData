@@ -230,7 +230,9 @@ Examples:
 | `/api/v1/admin/zoos` | Zoo management |
 | `/api/v1/admin/users` | User management |
 | `/api/v1/admin/tenants` | Tenant management |
-| `/api/v1/admin/test-fixtures/rbac` | Test fixture setup, if enabled |
+| `PUT /api/v1/admin/zoos/<zoo>/tenant` | Move a zoo to another tenant (`{"tenant_id": n}`) |
+| `DELETE /api/v1/admin/tenants/<id>/zoos/<zoo>` | Remove a zoo from a tenant |
+| `PUT /api/v1/admin/proposals/<id>/approve`, `/reject` | Decide on species proposals |
 
 These endpoints should not be exposed without authentication and authorization.
 

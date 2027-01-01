@@ -42,6 +42,7 @@ from helpers.coordinates import is_valid_slug
 
 opening_hours_bp = Blueprint("opening_hours", __name__)
 
+DUPLICATE = "Opening hours for this day and period already exist"
 ALLOWED_FIELDS = {"day_of_week", "open_time", "close_time",
                   "valid_from", "valid_until", "label"}
 
@@ -402,6 +403,8 @@ def create_location_opening_hour(zoo, loc_id):
                    zoo_id=_zoo_id_loc, target_type="opening_hours", target_id=oh_id,
                    details={"location_id": loc_id, "day_of_week": data.get("day_of_week")})
         return jsonify({"id": oh_id, "message": "Created"}), 201
+    except psycopg2.errors.UniqueViolation:
+        return jsonify({"error": DUPLICATE}), 409
     except Exception:
         logging.exception(f"Exception in POST .../locations/{loc_id}/opening_hours")
         return jsonify({"error": "Internal server error"}), 500
@@ -443,6 +446,8 @@ def update_location_opening_hour(zoo, loc_id, oh_id):
                    zoo_id=_zoo_id_loc, target_type="opening_hours", target_id=oh_id,
                    details={"location_id": loc_id, "fields": list(data.keys())})
         return jsonify({"message": "Updated"}), 200
+    except psycopg2.errors.UniqueViolation:
+        return jsonify({"error": DUPLICATE}), 409
     except Exception:
         logging.exception(f"Exception in PUT .../locations/{loc_id}/opening_hours/{oh_id}")
         return jsonify({"error": "Internal server error"}), 500
@@ -595,6 +600,8 @@ def create_house_opening_hour(zoo, house_id):
                    zoo_id=_zoo_id_h, target_type="house_opening_hours", target_id=oh_id,
                    details={"house_id": house_id, "day_of_week": data.get("day_of_week")})
         return jsonify({"id": oh_id, "message": "Created"}), 201
+    except psycopg2.errors.UniqueViolation:
+        return jsonify({"error": DUPLICATE}), 409
     except Exception:
         logging.exception(f"Exception in POST .../houses/{house_id}/opening_hours")
         return jsonify({"error": "Internal server error"}), 500
@@ -636,6 +643,8 @@ def update_house_opening_hour(zoo, house_id, oh_id):
                    zoo_id=_zoo_id_h, target_type="house_opening_hours", target_id=oh_id,
                    details={"house_id": house_id, "fields": list(data.keys())})
         return jsonify({"message": "Updated"}), 200
+    except psycopg2.errors.UniqueViolation:
+        return jsonify({"error": DUPLICATE}), 409
     except Exception:
         logging.exception(f"Exception in PUT .../houses/{house_id}/opening_hours/{oh_id}")
         return jsonify({"error": "Internal server error"}), 500

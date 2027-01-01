@@ -92,6 +92,23 @@ def test_published_zoo_can_be_loaded_without_a_token(migrated, sftp):
     assert not list(sftp.path.rglob("*.part"))
 
 
+def test_feed_reports_the_position_of_the_zoo_not_the_map_corner(migrated, sftp):
+    add_zoo(migrated)
+    add_zoo(migrated, "ohne", "Ohne Position")
+    migrated.query("zoo", "UPDATE zoo.zoos SET latitude = 52.1, longitude = 8.1, "
+                          "top_left_latitude = 53.9, top_left_longitude = 7.9 WHERE slug = 'demo'")
+    migrated.query("zoo", "UPDATE zoo.zoos SET top_left_latitude = 53.9, top_left_longitude = 7.9 "
+                          "WHERE slug = 'ohne'")
+    assert publish(migrated, sftp).returncode == 0
+
+    def position(slug):
+        channel = ElementTree.fromstring((sftp.path / f"feed/{slug}").read_bytes()).find("channel")
+        return channel.findtext(f"{NS}latitude"), channel.findtext(f"{NS}longitude")
+
+    assert position("demo") == ("52.1", "8.1")
+    assert position("ohne") == (None, None)
+
+
 def test_only_changes_are_transferred(migrated, sftp):
     add_zoo(migrated)
     assert publish(migrated, sftp).returncode == 0

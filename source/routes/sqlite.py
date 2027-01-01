@@ -1,5 +1,4 @@
 import os
-import logging
 from flask import Blueprint, jsonify, request, send_file, Response
 from helpers.auth_utils import require_app_token
 from helpers.coordinates import is_valid_slug
@@ -23,23 +22,23 @@ def get_sqlite(zoo):
     if not os.path.isfile(sqlite_path):
         return jsonify({"error": "Not found"}), 404
 
-    current_version = None
     pg = None
     try:
         pg = get_pg_connection()
         with pg.cursor() as cur:
             cur.execute(
-                "SELECT data_version FROM zoo.zoos WHERE slug = %s",
+                "SELECT data_version FROM zoo.zoos WHERE slug = %s AND is_active = TRUE",
                 (zoo,)
             )
             row = cur.fetchone()
-            if row:
-                current_version = str(row[0])
-    except Exception as e:
-        logging.warning(f"data_version konnte nicht geladen werden: {e}")
     finally:
         if pg:
             pg.close()
+
+    # Deaktivierte Zoos werden nicht ausgeliefert.
+    if not row:
+        return jsonify({"error": "Not found"}), 404
+    current_version = str(row[0]) if row[0] is not None else None
 
     if current_version:
         client_etag = request.headers.get("If-None-Match", "").strip('"')
