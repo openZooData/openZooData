@@ -184,8 +184,9 @@ cd /mnt/<pool>/<dataset>
 ```
 
 Then follow *Install from a release*. Port 80 and 443 belong to the TrueNAS web
-interface; the default port 5001 does not collide. This path has **not yet been
-verified on TrueNAS**, including behaviour after a reboot or a TrueNAS update.
+interface; the default port 5001 does not collide. Installation, update and a
+reboot have been verified on TrueNAS; behaviour after a TrueNAS system update has
+**not yet been verified**.
 
 ## Publishing to a web server
 
