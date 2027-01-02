@@ -8,7 +8,7 @@ def versions(installation, db):
 
 
 def test_empty_databases_get_structure_and_master_data(migrated):
-    assert versions(migrated, "zoo") == [(1,), (2,), (3,), (4,), (5,), (6,), (7,), (8,)]
+    assert versions(migrated, "zoo") == [(1,), (2,), (3,), (4,), (5,), (6,), (7,), (8,), (9,)]
     assert versions(migrated, "auth") == [(1,), (2,), (3,)]
     counts = migrated.query("zoo", """
         SELECT (SELECT count(*) FROM zoo.feedback_types),
@@ -34,7 +34,7 @@ def test_failed_step_is_rolled_back_and_not_recorded(migrated, tmp_path):
     result = migrated.run("tools/migrate.py", env={"MIGRATIONS_DIR": str(custom)}, check=False)
     assert result.returncode == 1
     assert "0097_broken.sql" in result.stderr
-    assert versions(migrated, "zoo") == [(1,), (2,), (3,), (4,), (5,), (6,), (7,), (8,)]
+    assert versions(migrated, "zoo") == [(1,), (2,), (3,), (4,), (5,), (6,), (7,), (8,), (9,)]
     assert migrated.query("zoo", "SELECT to_regclass('zoo.half_done'), to_regclass('zoo.later')") == [(None, None)]
 
 

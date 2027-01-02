@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS zoos (
     is_active              INTEGER DEFAULT 1,
     easy_language          INTEGER DEFAULT 0,
     number_animals         INTEGER,
-    qr_code_enable         INTEGER DEFAULT 0
+    qr_code_enable         INTEGER DEFAULT 0,
+    analytics_url          TEXT
 );
 
 CREATE TABLE IF NOT EXISTS domains (

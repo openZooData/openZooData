@@ -4,6 +4,13 @@ All notable changes to OpenZooData will be documented here.
 
 ## [Unreleased]
 
+### Added
+- Settings per zoo (`/api/v1/admin/zoos/<zoo>/settings`): its own publishing
+  target and an analytics server address. Zoos without their own target keep
+  using the one from `.env`. Super admins and the tenant admin of the zoo only
+  (migration 0009)
+- The exported zoo database has a new column `zoos.analytics_url`
+
 ### Fixed
 - The same opening hours can no longer be entered twice, neither for "daily"
   nor for the zoo itself. Migration 0008 stops and names existing duplicates;

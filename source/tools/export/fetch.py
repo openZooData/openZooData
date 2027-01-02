@@ -17,7 +17,8 @@ def fetch_zoo(pg, zoo_id: int) -> Optional[tuple]:
                    -- Hochgezählt wird erst nach dem Export; die Datei trägt schon die neue Version.
                    COALESCE(data_version, 0) + 1,
                    is_active::INT,
-                   easy_language::INT, number_animals, qr_code_enable::INT
+                   easy_language::INT, number_animals, qr_code_enable::INT,
+                   (SELECT analytics_url FROM zoo.zoo_settings s WHERE s.zoo_id = zoos.id)
             FROM zoos
             WHERE id = %s
         """, (zoo_id,))

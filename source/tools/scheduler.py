@@ -3,7 +3,7 @@
 tools/scheduler.py — geplante Läufe der Container-Installation.
 
 - Übersetzungsprüfung alle 10 Minuten, nur mit OPENAI_API_KEY_1
-- Übertragung auf die öffentliche Ablage alle 30 Sekunden, nur mit PUBLISH_SFTP_HOST
+- Übertragung auf die öffentlichen Ablagen alle 30 Sekunden (ohne Ziel passiert nichts)
 - Feedback-Auswertung, Kürzen alter IP-Adressen und Backup täglich um DAILY_AT (Vorgabe 03:00, Zeitzone TZ)
 
 Fehlt beim Start eine Sicherung aus den letzten 24 Stunden, läuft der
@@ -46,8 +46,7 @@ def check_translations() -> None:
 
 def publish_public() -> None:
     """Ohne Startmeldung: Meist gibt es nichts zu tun."""
-    if os.environ.get("PUBLISH_SFTP_HOST"):
-        subprocess.run([sys.executable, str(TOOLS / "publish_static.py")])
+    subprocess.run([sys.executable, str(TOOLS / "publish_static.py")])
 
 
 def publish_loop() -> None:

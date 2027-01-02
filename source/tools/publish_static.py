@@ -6,12 +6,12 @@ Dateien auf einen Webserver übertragen (SFTP).
     python3 tools/publish_static.py          überträgt, was sich geändert hat
     python3 tools/publish_static.py --all    vergleicht jede Datei mit der Ablage
 
-Der Scheduler ruft das Werkzeug alle 30 Sekunden auf. Ohne PUBLISH_SFTP_HOST
+Der Scheduler ruft das Werkzeug alle 30 Sekunden auf. Jeder Zoo geht an sein
+eigenes Ziel (zoo.zoo_settings), sonst an die Ablage aus der .env. Ohne beides
 tut es nichts. Die Adressen in der Ablage sind dieselben wie am Server:
 /feed, /feed/<zoo>, /db/<zoo>, /media-bundle/<zoo>.
 """
 
-import base64
 import fcntl
 import hashlib
 import io
@@ -32,10 +32,11 @@ load_env()
 import paramiko  # noqa: E402
 
 from db import get_pg_connection  # noqa: E402
-from helpers import public_status  # noqa: E402
+from helpers import public_status, publish_targets  # noqa: E402
 from helpers.coordinates import is_valid_slug  # noqa: E402
 from helpers.feed_xml import ZOO_COLUMNS, build_feed, zoo_list  # noqa: E402
 from helpers.paths import SQLITE_DIR  # noqa: E402
+from helpers.publish_targets import PublishError  # noqa: E402
 
 RETRY_SECONDS = 600
 VERIFY_SECONDS = 24 * 3600
@@ -56,10 +57,6 @@ HTACCESS = {
     "db/.htaccess": "ForceType application/octet-stream\n" + _UNCOMPRESSED + _HEADERS,
     "media-bundle/.htaccess": "ForceType application/zip\n" + _UNCOMPRESSED + _HEADERS,
 }
-
-
-class PublishError(RuntimeError):
-    """Meldung, die auch auf der Konfigurationsseite erscheinen darf."""
 
 
 def _fingerprint(source) -> str:
@@ -88,58 +85,62 @@ def _load_zoos():
         conn.close()
 
 
-def desired_files(base_url: str, state: dict):
-    """
-    Liefert (Dateien, aktive Slugs). Dateien ist eine Liste von (Ziel, Quelle)
-    in der Reihenfolge der Übertragung: erst alles, worauf ein Feed verweist,
-    dann die Feeds, zuletzt die Liste.
-    """
-    zoos, exports = _load_zoos()
+def _load_targets():
+    """(eigene Ziele je Slug, frühere Ziele als (id, Slug, Ziel))."""
+    conn = get_pg_connection()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('zoo.zoo_settings') IS NOT NULL")
+            if not cur.fetchone()[0]:
+                return {}, []
+            columns = publish_targets.COLUMNS
+            cur.execute(f"SELECT z.slug, {columns} FROM zoo.zoo_settings s "
+                        "JOIN zoo.zoos z ON z.id = s.zoo_id WHERE s.sftp_host IS NOT NULL")
+            own = {row[0]: publish_targets.from_row(row[1:]) for row in cur.fetchall()}
+            cur.execute(f"SELECT r.id, z.slug, {columns} FROM zoo.publish_retired r "
+                        "JOIN zoo.zoos z ON z.id = r.zoo_id")
+            retired = [(row[0], row[1], publish_targets.from_row(row[2:])) for row in cur.fetchall()]
+        return own, retired
+    finally:
+        conn.close()
+
+
+def _forget_retired(ids):
+    conn = get_pg_connection()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("DELETE FROM zoo.publish_retired WHERE id = ANY(%s)", (ids,))
+    finally:
+        conn.close()
+
+
+def _zoo_files(zoo, items, base_url: str):
+    """(Downloads, Feed) eines veröffentlichten Zoos für eine öffentliche Adresse."""
+    slug, media_version, icon_url = zoo[1], zoo[8], zoo[9]
     local_url = (os.getenv("PUBLIC_BASE_URL") or "").rstrip("/")
-    downloads, feeds, listed, active = [], [], [], set()
-    for zoo in zoos:
-        slug, name, data_version, media_version, icon_url = zoo[1], zoo[2], zoo[7], zoo[8], zoo[9]
-        if not is_valid_slug(slug):
-            continue
-        active.add(slug)
-        database = Path(SQLITE_DIR) / f"{slug}.sqlite.gz"
-        if not database.is_file():
-            # Nicht veröffentlicht. Was schon in der Ablage liegt, bleibt dort.
-            if f"feed/{slug}" in state.get("files", {}):
-                listed.append((slug, name, data_version))
-            continue
-        downloads.append((f"db/{slug}", database))
-        bundle = Path(SQLITE_DIR) / f"{slug}_media_v{media_version}.zip"
-        if bundle.is_file():
-            downloads.append((f"media-bundle/{slug}", bundle))
-        stat = database.stat()
-        items = exports.get(slug) or [
-            (data_version, stat.st_size, datetime.fromtimestamp(stat.st_mtime, timezone.utc), None)]
-        # Ein Icon mit der lokalen Adresse wäre von außen nicht erreichbar.
-        if icon_url and local_url and icon_url.startswith(local_url):
-            zoo = (*zoo[:9], None)
-        feeds.append((f"feed/{slug}", build_feed(zoo, items, base_url).encode()))
-        listed.append((slug, name, data_version))
-    index = json.dumps(zoo_list(listed, base_url), ensure_ascii=False, indent=2).encode()
-    htaccess = [(path, text.encode()) for path, text in HTACCESS.items()]
-    return htaccess + downloads + feeds + [("feed/index.json", index)], active
+    database = Path(SQLITE_DIR) / f"{slug}.sqlite.gz"
+    downloads = [(f"db/{slug}", database)]
+    bundle = Path(SQLITE_DIR) / f"{slug}_media_v{media_version}.zip"
+    if bundle.is_file():
+        downloads.append((f"media-bundle/{slug}", bundle))
+    stat = database.stat()
+    items = items or [(zoo[7], stat.st_size, datetime.fromtimestamp(stat.st_mtime, timezone.utc), None)]
+    # Ein Icon mit der lokalen Adresse wäre von außen nicht erreichbar.
+    if icon_url and local_url and icon_url.startswith(local_url):
+        zoo = (*zoo[:9], None)
+    return downloads, (f"feed/{slug}", build_feed(zoo, items, base_url).encode())
 
 
-class Target:
-    """Die Ablage. Zugangsdaten gehen nur an den Server mit dem hinterlegten Schlüssel."""
+class Connection:
+    """Eine Ablage. Zugangsdaten gehen nur an den Server mit dem hinterlegten Schlüssel."""
 
-    def __init__(self):
-        host = os.environ["PUBLISH_SFTP_HOST"]
-        port = int(os.getenv("PUBLISH_SFTP_PORT") or 22)
-        self.root = (os.getenv("PUBLISH_SFTP_DIR") or ".").rstrip("/") or "/"
+    def __init__(self, conf):
+        self.root = conf.directory.rstrip("/") or "/"
+        if not conf.password:
+            raise PublishError("Passwort nicht lesbar, bitte neu eingeben")
+        kind, expected = publish_targets.parse_hostkey(conf.hostkey)
         try:
-            kind, data = os.environ["PUBLISH_SFTP_HOSTKEY"].split()[-2:]
-            expected = paramiko.PKey.from_type_string(kind, base64.b64decode(data))
-        except Exception as error:
-            raise PublishError("PUBLISH_SFTP_HOSTKEY ist kein Server-Schlüssel "
-                               "(erwartet: \"ssh-ed25519 AAAA…\")") from error
-        try:
-            self.transport = paramiko.Transport((host, port))
+            self.transport = paramiko.Transport((conf.host, conf.port))
         except (OSError, paramiko.SSHException) as error:
             raise PublishError("Server nicht erreichbar") from error
         try:
@@ -149,7 +150,7 @@ class Target:
             self.transport.start_client(timeout=30)
             if self.transport.get_remote_server_key().asbytes() != expected.asbytes():
                 raise PublishError("Der Server zeigt einen anderen Schlüssel als hinterlegt")
-            self.transport.auth_password(os.environ["PUBLISH_SFTP_USER"], os.environ["PUBLISH_SFTP_PASSWORD"])
+            self.transport.auth_password(conf.user, conf.password)
             self.sftp = paramiko.SFTPClient.from_transport(self.transport)
             self.sftp.get_channel().settimeout(120)
         except paramiko.AuthenticationException as error:
@@ -209,71 +210,186 @@ def _slug_of(name: str):
     return None if file in (".htaccess", "index.json") else file
 
 
-def sync(verify: bool = False) -> int:
-    """Gleicht die Ablage an. Gibt die Zahl der geänderten Dateien zurück."""
-    missing = public_status.missing_settings()
-    if missing:
-        raise PublishError("Einstellungen fehlen: " + ", ".join(missing))
-    base_url = os.environ["PUBLIC_DELIVERY_URL"].rstrip("/")
-    state = public_status.read()
-    known = state.get("files", {})
-    files, active = desired_files(base_url, state)
-    wanted = {name: _fingerprint(source) for name, source in files}
-    stale = [name for name in known if _slug_of(name) not in (None, *active)]
+def _plan(state):
+    """
+    Was wo liegen soll. Gibt je Verzeichnis die Dateien (Ziel, Quelle, Zugang) in
+    der Reihenfolge der Übertragung, die zu entfernenden (Ziel, Zugang) und die
+    Zoos zurück, dazu die früheren Ziele.
+    """
+    zoos, exports = _load_zoos()
+    own, retired = _load_targets()
+    problem = None
+    try:
+        default = publish_targets.from_env()
+    except PublishError as error:
+        default, problem = None, error
+    if problem and not own and not retired:
+        raise problem
 
-    verify = verify or time.time() - state.get("verified_at", 0) > VERIFY_SECONDS
-    pending = [(n, s) for n, s in files if known.get(n) != wanted[n]]
-    if not pending and not stale and not verify:
-        return 0
+    active, place = {}, {}
+    for zoo in zoos:
+        slug = zoo[1]
+        if not is_valid_slug(slug):
+            continue
+        conf = own.get(slug) or default
+        active[slug] = (zoo, conf)
+        if conf:
+            place[slug] = conf.location
+
+    locations = {}
+    for conf in [*own.values(), *([default] if default else []), *[r[2] for r in retired]]:
+        locations.setdefault(conf.location, {"conf": conf, "downloads": [], "feeds": [], "listed": []})
+    # Der Stand der Ablage aus der .env steht wie bisher auf der obersten Ebene.
+    for location, entry in locations.items():
+        entry["default"] = bool(default) and location == default.location
+        entry["bucket"] = state if entry["default"] else state.setdefault("targets", {}).setdefault(location, {})
+
+    for slug, (zoo, conf) in active.items():
+        if not conf:
+            continue
+        entry = locations[conf.location]
+        if not (Path(SQLITE_DIR) / f"{slug}.sqlite.gz").is_file():
+            # Nicht veröffentlicht. Was schon in der Ablage liegt, bleibt dort.
+            if f"feed/{slug}" in entry["bucket"].get("files", {}):
+                entry["listed"].append((slug, zoo[2], zoo[7], conf))
+            continue
+        downloads, feed = _zoo_files(zoo, exports.get(slug), conf.public_url)
+        entry["downloads"] += [(name, source, conf) for name, source in downloads]
+        entry["feeds"].append((*feed, conf))
+        entry["listed"].append((slug, zoo[2], zoo[7], conf))
+
+    for location, entry in locations.items():
+        known = entry["bucket"].get("files", {})
+        conf = entry["listed"][0][3] if entry["listed"] else entry["conf"]
+        entry["stale"] = []
+        for name in known:
+            slug = _slug_of(name)
+            # Zoos ohne Ziel, deaktivierte und weggezogene räumen auf.
+            if slug is not None and place.get(slug) != location:
+                former = next((r[2] for r in retired if r[1] == slug and r[2].location == location), conf)
+                entry["stale"].append((name, former))
+        entry["files"] = []
+        if entry["listed"] or known or entry["default"]:
+            index = [item for slug, name, version, c in entry["listed"]
+                     for item in zoo_list([(slug, name, version)], c.public_url)]
+            entry["files"] = ([(path, text.encode(), conf) for path, text in HTACCESS.items()]
+                              + entry["downloads"] + entry["feeds"]
+                              + [("feed/index.json", json.dumps(index, ensure_ascii=False, indent=2).encode(), conf)])
+    return locations, retired, place
+
+
+def _transfer(entry, verify: bool):
+    """Gleicht ein Verzeichnis an. Gibt (geänderte Dateien, Fehlermeldung) zurück."""
+    bucket = entry["bucket"]
+    known = bucket.setdefault("files", {})
+    files, stale = entry["files"], entry["stale"]
+    wanted = {name: _fingerprint(source) for name, source, _ in files}
+    verify = verify or time.time() - bucket.get("verified_at", 0) > VERIFY_SECONDS
+    pending = [n for n, _, _ in files if known.get(n) != wanted[n]]
+    if not files or (not pending and not stale and not verify):
+        return 0, None
 
     # Nach einem Fehler nicht alle 30 Sekunden neu anmelden.
-    digest = hashlib.sha256(json.dumps([wanted, stale], sort_keys=True).encode()).hexdigest()
-    failure = state.get("error")
+    access = sorted({(c.password, c.hostkey) for _, _, c in files} | {(c.password, c.hostkey) for _, c in stale})
+    digest = hashlib.sha256(json.dumps([wanted, [n for n, _ in stale], access], sort_keys=True).encode()).hexdigest()
+    failure = bucket.get("error")
     if failure and failure["digest"] == digest and time.time() - failure["time"] < RETRY_SECONDS:
-        return 0
+        return 0, None
 
-    changed = 0
-    try:
-        target = Target()
+    # Je Zugang eine Verbindung. Ein gescheiterter hält die anderen nicht auf.
+    connections, failed, messages, changed = {}, set(), [], 0
+
+    def attempt(conf, action):
+        key = (conf.password, conf.hostkey)
+        if key in failed:
+            return False
         try:
-            for name, source in files:
-                if known.get(name) == wanted[name]:
-                    if not verify:
-                        continue
-                    size = len(source) if isinstance(source, bytes) else source.stat().st_size
-                    if target.size(name) == size:
-                        continue
-                target.put(name, source)
-                known[name] = wanted[name]
-                changed += 1
-                logging.info("Übertragen: %s", name)
-            for name in stale:
-                target.remove(name)
+            if key not in connections:
+                connections[key] = Connection(conf)
+            action(connections[key])
+            return True
+        except Exception as error:
+            failed.add(key)
+            messages.append(str(error) if isinstance(error, PublishError)
+                            else f"Übertragung gescheitert ({type(error).__name__})")
+            return False
+
+    def upload(name, source, conf):
+        def action(connection):
+            nonlocal changed
+            if known.get(name) == wanted[name]:
+                size = len(source) if isinstance(source, bytes) else source.stat().st_size
+                if connection.size(name) == size:
+                    return
+            connection.put(name, source)
+            known[name] = wanted[name]
+            changed += 1
+            logging.info("Übertragen: %s", name)
+        if known.get(name) != wanted[name] or verify:
+            attempt(conf, action)
+
+    try:
+        *content, index = files
+        for item in content:
+            upload(*item)
+        # Die Liste erst, wenn alles steht, worauf sie verweist.
+        if not messages:
+            upload(*index)
+        for name, conf in stale:
+            def remove(connection, name=name):
+                nonlocal changed
+                connection.remove(name)
                 del known[name]
                 changed += 1
                 logging.info("Entfernt: %s", name)
-        finally:
-            target.close()
-    except Exception as error:
-        message = str(error) if isinstance(error, PublishError) else f"Übertragung gescheitert ({type(error).__name__})"
-        state.update(files=known, error={"message": message, "at": _now(), "time": time.time(), "digest": digest})
-        public_status.write(state)
-        raise PublishError(message) from error
+            attempt(conf, remove)
+    finally:
+        for connection in connections.values():
+            connection.close()
 
-    state.update(files=known, error=None)
-    if changed or not state.get("success_at"):
-        state["success_at"] = _now()
+    if messages:
+        bucket["error"] = {"message": messages[0], "at": _now(), "time": time.time(), "digest": digest,
+                           "zoos": sorted(slug for slug, *_ in entry["listed"])}
+        return changed, messages[0]
+    bucket["error"] = None
+    if changed or not bucket.get("success_at"):
+        bucket["success_at"] = _now()
     if verify:
-        state["verified_at"] = time.time()
-    public_status.write(state)
+        bucket["verified_at"] = time.time()
+    return changed, None
+
+
+def sync(verify: bool = False) -> int:
+    """Gleicht die Ablagen an. Gibt die Zahl der geänderten Dateien zurück."""
+    state = public_status.read()
+    before = json.dumps(state, sort_keys=True)
+    locations, retired, place = _plan(state)
+    if not locations:
+        return 0
+    changed, errors = 0, []
+    for entry in locations.values():
+        count, error = _transfer(entry, verify)
+        changed += count
+        if error:
+            errors.append(error)
+
+    # Aufgeräumt: Das frühere Ziel und sein Passwort werden nicht mehr gebraucht.
+    done = [row_id for row_id, slug, conf in retired
+            if place.get(slug) == conf.location or not any(
+                f"{folder}/{slug}" in locations[conf.location]["bucket"].get("files", {})
+                for folder in ("feed", "db", "media-bundle"))]
+    if json.dumps(state, sort_keys=True) != before:
+        public_status.write(state)
+    if done:
+        _forget_retired(done)
+    if errors:
+        raise PublishError("; ".join(errors))
     return changed
 
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [publish] %(message)s", stream=sys.stdout)
     logging.getLogger("paramiko").setLevel(logging.CRITICAL)
-    if not public_status.enabled():
-        return 0
     lock = public_status.state_path().with_suffix(".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("w") as handle:

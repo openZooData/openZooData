@@ -67,8 +67,9 @@ PAGE = """<!DOCTYPE html>
   <section>
     <h2>Öffentliche Ablage</h2>
     {% if upload.error %}<p class="error">{{ upload.error }} ({{ upload.failed_at }})</p>{% endif %}
+    {% for t in upload.targets %}<p class="error">{{ t.zoos }}: {{ t.message }} ({{ t.failed_at }})</p>{% endfor %}
     {% if upload.success_at %}<p class="ok">Zuletzt übertragen: {{ upload.success_at }}</p>
-    {% elif not upload.error %}<p>Noch nichts übertragen.</p>{% endif %}
+    {% elif not upload.error and not upload.targets %}<p>Noch nichts übertragen.</p>{% endif %}
   </section>
   {% endif %}
   <section>
@@ -96,14 +97,18 @@ def _qr_png(text):
 
 def _upload_status():
     """None, wenn keine öffentliche Ablage eingerichtet ist."""
-    if not public_status.enabled():
-        return None
     state = public_status.read()
+    targets = state.get("targets") or {}
+    if not public_status.enabled() and not targets:
+        return None
     error = state.get("error") or {}
     def shown(value):
         return value[:16].replace("T", " ") if value else None
+    successes = [t.get("success_at") for t in [state, *targets.values()] if t.get("success_at")]
+    own = [{"zoos": ", ".join(t["error"].get("zoos") or []), "message": t["error"]["message"],
+            "failed_at": shown(t["error"]["at"])} for t in targets.values() if t.get("error")]
     return {"error": error.get("message"), "failed_at": shown(error.get("at")),
-            "success_at": shown(state.get("success_at"))}
+            "success_at": shown(max(successes, default=None)), "targets": own}
 
 
 def _page(status=200, **context):
