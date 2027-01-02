@@ -125,3 +125,29 @@ def test_old_ip_addresses_are_shortened(migrated):
     assert "0 IP-Adressen" in migrated.run("tools/audit_anonymize_ips.py").stdout
     assert [row[0] for row in migrated.query("auth", "SELECT actor_ip FROM auth.audit_log ORDER BY id")] == [
         "203.0.113.0", "2001:db8:1::", "fe80::", None, "198.51.100.5"]
+
+
+def test_zg0076_required_password_change(world):
+    installation, server = world
+    add_user(installation, "neu@example.test")
+    installation.query("auth", "UPDATE auth.users SET must_change_password = TRUE WHERE email = 'neu@example.test'")
+
+    def sign_in(password):
+        return requests.post(f"{server.url}/api/v1/auth/login",
+                             json={"email": "neu@example.test", "password": password}, timeout=10)
+
+    def change(current, new):
+        return requests.post(f"{server.url}/api/v1/auth/password/change", timeout=10,
+                             json={"email": "Neu@example.test ", "password": current, "new_password": new})
+
+    before = sign_in(PASSWORD).json()
+    assert before["must_change_password"] is True
+    assert change("falsches-Passwort", "ein-ganz-neues-Passwort").status_code == 403
+    assert change(PASSWORD, "zu-kurz").status_code == 400
+    assert change(PASSWORD, PASSWORD).status_code == 400
+    assert change(PASSWORD, "ein-ganz-neues-Passwort").status_code == 200
+    assert sign_in(PASSWORD).status_code == 403
+    assert sign_in("ein-ganz-neues-Passwort").json()["must_change_password"] is False
+    # Die Sitzung von vorher ist beendet.
+    assert requests.post(f"{server.url}/api/v1/auth/refresh",
+                         json={"refresh_token": before["refresh_token"]}, timeout=10).status_code in (401, 403)

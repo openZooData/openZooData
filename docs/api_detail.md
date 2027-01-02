@@ -536,6 +536,42 @@ If SMTP is not configured, the route may return the invite URL for staging/refer
 
 ---
 
+## `POST /api/v1/auth/password/change`
+
+Changes the own password. ZooCreator uses it when the login answers with
+`must_change_password: true`.
+
+### Authentication
+
+None; email and current password are required. Wrong attempts count towards the
+account lockout like failed logins.
+
+### Rate limit
+
+```text
+10 per minute
+```
+
+### Request body
+
+```json
+{
+  "email": "admin@example.org",
+  "password": "CurrentPassword123!",
+  "new_password": "AnotherStrongPassword123!"
+}
+```
+
+### Responses
+
+| Status | Meaning |
+|---|---|
+| 200 | password changed, all refresh tokens revoked |
+| 400 | new password shorter than 12 characters, longer than 72 bytes, or unchanged |
+| 403 | email or current password wrong, or account locked |
+
+---
+
 ## `POST /api/v1/auth/invite/<token>`
 
 Accepts an invite and sets the initial password.

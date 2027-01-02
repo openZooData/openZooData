@@ -143,6 +143,28 @@ def login():
             conn.close()
 
 
+@auth_bp.route("/api/v1/auth/password/change", methods=["POST"])
+@limiter.limit("10 per minute")
+def change_own_password():
+    """
+    Passwort mit E-Mail und bisherigem Passwort ändern, wie auf der
+    Konfigurationsseite. Body: { email, password, new_password }
+    """
+    # helpers.password importiert Grenzwerte aus diesem Modul.
+    from helpers.password import PasswordError, change_password
+
+    data = request.get_json(silent=True) or {}
+    try:
+        change_password(str(data.get("email", "")), str(data.get("password", "")),
+                        str(data.get("new_password", "")))
+    except PasswordError as error:
+        return jsonify({"error": str(error)}), error.status
+    except Exception:
+        logging.exception("Exception in /auth/password/change")
+        return jsonify({"error": "Internal server error"}), 500
+    return jsonify({"message": "Password changed"}), 200
+
+
 @auth_bp.route("/api/v1/auth/refresh", methods=["POST"])
 @limiter.limit("30 per minute")
 def refresh_token_endpoint():
