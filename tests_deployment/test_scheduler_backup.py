@@ -79,12 +79,11 @@ def test_old_backups_are_removed(migrated, tmp_path, pg_tools):
     assert len(list((tmp_path / "backups").iterdir())) == 2
 
 
-@pytest.mark.parametrize("host, calls", [("", 0), ("www.example.org", 1)])
-def test_publishing_only_with_target(scheduler, monkeypatch, host, calls):
-    """Specs: openzoodata/static-delivery."""
+def test_publishing_also_runs_without_env_target(scheduler, monkeypatch):
+    """Specs: openzoodata/static-delivery. Zoos können eigene Ziele haben."""
     module, _ = scheduler
     started = []
     monkeypatch.setattr(module.subprocess, "run", started.append)
-    monkeypatch.setenv("PUBLISH_SFTP_HOST", host)
+    monkeypatch.delenv("PUBLISH_SFTP_HOST", raising=False)
     module.publish_public()
-    assert len(started) == calls
+    assert len(started) == 1

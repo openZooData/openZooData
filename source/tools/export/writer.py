@@ -76,7 +76,7 @@ def _do_export(pg, zoo_id: int, slug: str, output_path: Path):
 
         print(f"   Schreibe SQLite...")
         db.execute(
-            "INSERT OR REPLACE INTO zoos VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO zoos VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             zoo_row
         )
         db.executemany(

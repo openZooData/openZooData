@@ -236,6 +236,16 @@ docker compose exec scheduler python tools/publish_static.py --all
 
 Deactivated and archived zoos are removed from the web server.
 
+### A target per zoo
+
+The `.env` values are the default. In ZooCreator, a super admin or the tenant
+admin of a zoo can give it its own target instead: public address (https),
+server, port, directory, user and password. ZooCreator shows the fingerprint of
+the server key, which you compare with your provider and confirm. The password
+is stored encrypted with a key derived from `JWT_SECRET`; if you change that
+secret, enter the passwords again. Zoos that share a directory share one zoo
+list. When a zoo moves to another target, its files are removed from the old one.
+
 ## Settings
 
 See `docker/env.example`.
