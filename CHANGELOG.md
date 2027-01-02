@@ -5,6 +5,11 @@ All notable changes to OpenZooData will be documented here.
 ## [Unreleased]
 
 ### Fixed
+- The same opening hours can no longer be entered twice, neither for "daily"
+  nor for the zoo itself. Migration 0008 stops and names existing duplicates;
+  delete them before updating
+
+### Fixed
 - The feed reports the position of the zoo instead of the north-west corner of
   the map area
 - `/db/<zoo>` no longer delivers deactivated zoos

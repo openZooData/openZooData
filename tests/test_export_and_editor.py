@@ -130,7 +130,9 @@ def test_opening_hours_lifecycle(api, target):
         if not items:
             pytest.fail(f"Testzoo ohne Einträge: {target}")
         path = f"/{target}/{items[0]['id']}/opening_hours"
-    body = {"day_of_week": "monday", "open_time": "09:00", "close_time": "17:00", "label": "Probe"}
+    # Eigener Zeitraum: Der Testzoo hat schon Zeiten, derselbe Zeitraum doppelt ergibt 409.
+    body = {"day_of_week": "monday", "open_time": "09:00", "close_time": "17:00", "label": "Probe",
+            "valid_from": "2030-01-01"}
     created = api("POST", path, 201, json=body).json()["id"]
     try:
         row = next(r for r in api("GET", path, 200).json() if r["id"] == created)

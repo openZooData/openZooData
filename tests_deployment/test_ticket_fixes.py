@@ -1,6 +1,7 @@
 """Je ein Test für ZG-0048 und ZG-0077 bis ZG-0085."""
 
 import hashlib
+import shutil
 import uuid
 from urllib.parse import urlsplit
 
@@ -154,3 +155,43 @@ def test_zg0084_long_passwords_are_refused_without_server_error(site):
                           json={"token": "egal", "new_password": long}, timeout=10)
     assert reset.status_code == 400, reset.text
     assert login(server, ADMIN_EMAIL, long) == 403
+
+
+@pytest.mark.parametrize("kind", ["locations", "houses", "zoo"])
+@pytest.mark.parametrize("day", [None, 0])
+def test_zg0087_and_zg0088_same_opening_hours_only_once(site, kind, day):
+    installation, server, admin = site
+    path = ""
+    if kind != "zoo":
+        [(entity,)] = installation.query(
+            "zoo", f"INSERT INTO zoo.{kind} (zoo_id, name) SELECT id, 'Ort' FROM zoo.zoos RETURNING id")
+        path = f"/{kind}/{entity}"
+    url = f"{server.url}/api/v1/zoos/demo{path}/opening_hours"
+    body = {"day_of_week": day, "open_time": "09:00", "close_time": "18:00"}
+    post = lambda body: requests.post(url, headers=admin, json=body, timeout=10)
+    assert post(body).status_code == 201
+    assert post(body).status_code == 409
+    later = post({**body, "valid_from": "2027-11-01"})
+    assert later.status_code == 201, later.text
+    changed = requests.put(f"{url}/{later.json()['id']}", headers=admin, json={**body, "valid_from": None}, timeout=10)
+    assert changed.status_code == 409, changed.text
+
+
+def test_zg0087_migration_names_duplicates_and_deletes_nothing(installation, tmp_path):
+    older = tmp_path / "migrations"
+    shutil.copytree(installation.source / "migrations", older)
+    (older / "zoo" / "0008_no_duplicate_opening_hours.sql").unlink()
+    installation.run("tools/migrate.py", env={"MIGRATIONS_DIR": str(older)})
+    add_zoo(installation)
+    for _ in range(2):
+        installation.query("zoo", "INSERT INTO zoo.zoo_opening_hours (zoo_id, open_time, close_time) "
+                                  "SELECT id, '09:00', '18:00' FROM zoo.zoos")
+
+    result = installation.run("tools/migrate.py", check=False)
+    assert result.returncode == 1
+    assert "Zoo demo (Täglich)" in result.stdout + result.stderr
+    assert installation.query("zoo", "SELECT count(*) FROM zoo.zoo_opening_hours") == [(2,)]
+
+    installation.query("zoo", "DELETE FROM zoo.zoo_opening_hours "
+                              "WHERE id = (SELECT max(id) FROM zoo.zoo_opening_hours)")
+    installation.run("tools/migrate.py")

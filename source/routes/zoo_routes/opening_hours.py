@@ -214,6 +214,8 @@ def create_zoo_opening_hour(zoo):
                    zoo_id=zoo_id, target_type="zoo_opening_hours", target_id=oh_id,
                    details={"day_of_week": data.get("day_of_week")})
         return jsonify({"id": oh_id, "message": "Created"}), 201
+    except psycopg2.errors.UniqueViolation:
+        return jsonify({"error": DUPLICATE}), 409
     except Exception:
         logging.exception(f"Exception in POST /api/v1/zoos/{zoo}/opening_hours")
         return jsonify({"error": "Internal server error"}), 500
@@ -253,6 +255,8 @@ def update_zoo_opening_hour(zoo, oh_id):
                    zoo_id=zoo_id, target_type="zoo_opening_hours", target_id=oh_id,
                    details={"fields": list(data.keys())})
         return jsonify({"message": "Updated"}), 200
+    except psycopg2.errors.UniqueViolation:
+        return jsonify({"error": DUPLICATE}), 409
     except Exception:
         logging.exception(f"Exception in PUT /api/v1/zoos/{zoo}/opening_hours/{oh_id}")
         return jsonify({"error": "Internal server error"}), 500
